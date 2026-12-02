@@ -31,8 +31,8 @@
 
 \title{\textbf{Photometric Reprojection Consistency for Feed-forward 3D Reconstruction under Image Degradation}\\[4pt]
 \large Final report}
-\author{Vidvathama R \quad (2024122002)\\ \small Digital Image Processing, IIIT Hyderabad}
-\date{October 2026}
+\author{Vidvathama R \quad (2024122002)\\ \small Digital Image Processing, IIIT Hyderabad\\[4pt] \small Code and results: \url{https://github.com/VidvathamaIIITH/DIP-Photometric-Reprojection-Consistency}}
+\date{December 2026}
 
 \begin{document}
 \maketitle
@@ -100,14 +100,14 @@ trained, no model is fine-tuned, and no multi-view global alignment is used.
 \toprule
 & Outcome & Delivered \\
 \midrule
-1 & Reproducible implementation, single script & \texttt{dip/run\_all.py}; \texttt{README.md}; all numbers in this report are generated macros \\
+1 & Reproducible implementation, single script & \raggedright Public repository: \url{https://github.com/VidvathamaIIITH/DIP-Photometric-Reprojection-Consistency} (\texttt{run\_all.py}, executed notebook \texttt{notebooks/project\_demo.ipynb}); all numbers in this report are generated macros \tabularnewline
 2 & Harness validation & Sec.~\ref{sec:validation}, Fig.~\ref{fig:F2_harness_validation} \\
 3 & Clean baseline, 100 pairs, 3 baselines & Sec.~\ref{sec:clean}, Table~\ref{tab:clean} \\
 4 & Degradation study, 60 pairs, $5\times4\times2\times3$ per model & Sec.~\ref{sec:degrade}; 7200 runs per model \\
 5 & Failure detection and spectral explanation & Sec.~\ref{sec:detect}, \ref{sec:explain} \\
 6 & Enhancement and P-guided selection & Sec.~\ref{sec:enhance}; 5760 runs per model \\
-7 & Report, presentation, failure cases, prediction outcomes & this report (Sec.~\ref{sec:predictions}, \ref{sec:cases}); \texttt{slides.pdf} \\
-+ & Extension: DIP navigation front-end & Sec.~\ref{sec:part2}; \texttt{deck.pdf} \\
+7 & Report, presentation, failure cases, prediction outcomes & this report (Sec.~\ref{sec:predictions}, \ref{sec:cases}); slides \texttt{Photometric\_Reprojection\_Consistency\_1.pptx} \\
++ & Extension: DIP navigation front-end & Sec.~\ref{sec:part2}; slides 13--24 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -540,6 +540,8 @@ a ground-truth oracle shows that a better selector could recover much more. The 
 \fig[0.9\linewidth]{F1b_enhancement_examples}{The matched enhancement applied to level-3 degraded frames.}
 
 \section{Reproduction}
+All code, raw results, the executed demo notebook on real data and the LaTeX sources of this report are in the public
+repository \url{https://github.com/VidvathamaIIITH/DIP-Photometric-Reprojection-Consistency}.
 \texttt{source env.sh; python run\_all.py} runs data checks, unit tests, the manifest, calibration, validation, the
 clean, degrade and enhance stages, analysis, figures, failure cases and this report. Every stage resumes from its CSV.
 Raw results: \texttt{results/raw/*.csv}. Tables: \texttt{results/tables}. Prediction verdicts:

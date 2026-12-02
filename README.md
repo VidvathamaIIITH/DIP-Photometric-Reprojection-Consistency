@@ -2,6 +2,8 @@
 
 **Vidvathama R (2024122002), CS7.404 Digital Image Processing, IIIT Hyderabad**
 
+Repository: **https://github.com/VidvathamaIIITH/DIP-Photometric-Reprojection-Consistency**
+
 The project has two parts:
 - **Part I (the proposal):** a controlled study of three feed-forward 3D reconstruction models (DUSt3R, MASt3R, VGGT) under five physically modelled image degradations. It asks whether a reference-free photometric reprojection score **P** can detect, explain and correct their geometric failures.
 - **Part II (extension):** turns the findings into a classical image-processing front-end for robot navigation: **Sense → Assess → Restore → Reconstruct → Verify → Act**.
@@ -19,7 +21,7 @@ The project has two parts:
 ## Setup
 
 ```bash
-git clone <this repository> && cd <repository>
+git clone https://github.com/VidvathamaIIITH/DIP-Photometric-Reprojection-Consistency.git && cd DIP-Photometric-Reprojection-Consistency
 python3.10 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt            # install torch for your CUDA version first
 source env.sh                              # sets PYTHONPATH; machine-specific settings go in env.local.sh
