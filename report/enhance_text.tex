@@ -1,0 +1,44 @@
+% Enhancement and P-guided selection (results text). Numbers are macros from generated/macros.tex.
+Fig.~\ref{fig:F1b_enhancement_examples} (appendix) shows the matched enhancements, and Table~\ref{tab:selection} and
+Figs.~\ref{fig:F10_enhancement_selection}--\ref{fig:F10b_selection_by_level} the pose accuracy of four policies. Each
+row pools 60 pairs, four severities, both symmetry settings and three seeds: 5760 runs per model, each paired with the
+same condition without enhancement.
+
+\paragraph{Does enhancement restore accuracy?} Only when it targets a loss that the model actually suffers.
+Dark-channel dehazing helps DUSt3R (AUC@10 \selDhazeNever$\to$\selDhazeAlways) and VGGT
+(\selVhazeNever$\to$\selVhazeAlways), and CLAHE gives small gains under exposure for all models. Non-local means
+\emph{hurts} DUSt3R and MASt3R. Under noise they fall from \selDnoiseNever\ to \selDnoiseAlways\ and from
+\selMnoiseNever\ to \selMnoiseAlways. Under low light, where NLM is followed by CLAHE, the loss is largest: DUSt3R drops
+from \selDdarkNever\ to \selDdarkAlways. VGGT, which was already insensitive to noise, gains slightly from the same
+filters (low light \selVdarkNever$\to$\selVdarkAlways). Averaged over the four degradations, always enhancing lowers
+DUSt3R and MASt3R (\selDNever$\to$\selDAlways, \selMNever$\to$\selMAlways) and raises VGGT
+(\selVNever$\to$\selVAlways). The fine texture that NLM smooths away is plausibly what the DUSt3R family relies on for
+matching, and case V3 (Sec.~\ref{sec:cases}) shows an example.
+
+\paragraph{Can $P$ decide?} The P-guided rule keeps the enhanced geometry in \selDFrac\%, \selMFrac\% and \selVFrac\% of
+runs. It reaches \selDP, \selMP\ and \selVP, which is above always-enhancing for every model
+(\selDDiff\ \selDDiffCI, \selMDiff\ \selMDiffCI, \selVDiff\ \selVDiffCI). In practice it recovers almost all of the
+loss that harmful enhancement causes: for DUSt3R under low light it reaches \selDdarkP\ where always-enhancing gives
+\selDdarkAlways. It does not, however, beat the better of the two fixed policies by a meaningful margin. It stays
+slightly below never-enhancing for DUSt3R and level with always-enhancing for VGGT. A ground-truth oracle that picks
+the better geometry per run reaches \selDOracle, \selMOracle\ and \selVOracle, so most of the available gain is not
+captured. This is consistent with Sec.~\ref{sec:detect}: deployable $P$ can veto a clearly worse geometry, but its
+ranking of two similar geometries is noisy.
+
+\begin{table}[t]
+\centering\small\setlength{\tabcolsep}{4pt}
+\caption{Pose AUC@10 under four enhancement policies, the share of runs in which the P-guided rule keeps the enhanced
+geometry, and the P-guided minus always-enhance difference with 95\% pair-bootstrap CI.}\label{tab:selection}
+\begin{tabular}{@{}ll cccc r c@{}}
+\toprule
+Model & Degradation & never & always & P-guided & GT oracle & enh.\ kept & P-guided $-$ always [CI] \\
+\midrule
+\tabin{generated/tab_selection.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\fig{F10_enhancement_selection}{Pose AUC@10 for never enhancing, always enhancing, P-guided selection and a GT oracle,
+per degradation (95\% pair-bootstrap CI).}
+
+\fig{F10b_selection_by_level}{The four policies against severity.}

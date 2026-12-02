@@ -1,0 +1,50 @@
+{
+ "pair_id": "fr1_desk_large_00113",
+ "sequence": "rgbd_dataset_freiburg1_desk",
+ "baseline": "large",
+ "category": "cluttered",
+ "frame1_timestamp": 1305031456.559608,
+ "frame2_timestamp": 1305031457.227543,
+ "K": [
+  [
+   517.306408,
+   0.0,
+   318.64304
+  ],
+  [
+   0.0,
+   516.469215,
+   255.313989
+  ],
+  [
+   0.0,
+   0.0,
+   1.0
+  ]
+ ],
+ "R_1to2": [
+  [
+   0.9542263210545773,
+   0.23914866125441347,
+   -0.17961081823450653
+  ],
+  [
+   -0.2598998029714663,
+   0.9602027118966694,
+   -0.10228804662166256
+  ],
+  [
+   0.14800074534285307,
+   0.1442867626863401,
+   0.9784053911806986
+  ]
+ ],
+ "t_1to2": [
+  0.27277726358986665,
+  -0.04528516401888172,
+  -0.09943269858096482
+ ],
+ "depth_scale": 5000,
+ "note": "RGB undistorted to the pinhole K; depth in metres x 5000 (0 = missing); x2 = R x1 + t.",
+ "source": "TUM RGB-D benchmark (Sturm et al., IROS 2012), https://cvg.cit.tum.de/data/datasets/rgbd-dataset, CC BY 4.0"
+}

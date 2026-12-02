@@ -1,0 +1,548 @@
+% Final report. Every number is a macro from generated/macros.tex or a table from generated/*.tex, both written by
+% prc/report_numbers.py from results/. Build: report/build.sh
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage{fontspec}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage[section]{placeins}
+\usepackage[colorlinks=true,linkcolor=black!70!blue,citecolor=black!70!blue,urlcolor=black!70!blue]{hyperref}
+\definecolor{good}{HTML}{0D7A5A}
+\definecolor{bad}{HTML}{B4321E}
+\definecolor{dcol}{HTML}{EB6834}\definecolor{mcol}{HTML}{1BAF7A}\definecolor{vcol}{HTML}{2A78D6}
+\newcommand{\D}{\textcolor{dcol}{\textbf{DUSt3R}}}\newcommand{\M}{\textcolor{mcol}{\textbf{MASt3R}}}\newcommand{\V}{\textcolor{vcol}{\textbf{VGGT}}}
+\graphicspath{{../figures/}}
+\captionsetup{font=small,labelfont=bf}
+\setlist{itemsep=1pt,topsep=3pt}
+\input{generated/macros.tex}
+\input{generated/macros2.tex}
+\newcommand{\fig}[3][\linewidth]{\begin{figure}[t]\centering\IfFileExists{../figures/#2.pdf}{\includegraphics[width=#1]{#2.pdf}}{\fbox{\small missing figure \detokenize{#2}}}\caption{#3}\label{fig:#2}\end{figure}}
+\newcommand{\figh}[3][\linewidth]{\begin{figure}[h!]\centering\IfFileExists{../figures/#2.pdf}{\includegraphics[width=#1]{#2.pdf}}{\fbox{\small missing figure \detokenize{#2}}}\caption{#3}\label{fig:#2}\end{figure}}
+\makeatletter\newcommand{\tabin}[1]{\@@input #1 }\makeatother
+\emergencystretch=3em
+\newcommand{\Pd}{P_{\mathrm{dep}}}
+\newcommand{\Po}{P_{\mathrm{orc}}}
+
+\title{\textbf{Photometric Reprojection Consistency for Feed-forward 3D Reconstruction under Image Degradation}\\[4pt]
+\large Final report}
+\author{Vidvathama R \quad (2024122002)\\ \small Digital Image Processing, IIIT Hyderabad}
+\date{October 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+Feed-forward two-view reconstruction models (DUSt3R, MASt3R, VGGT) output dense pointmaps and a per-pixel confidence
+from a single forward pass, but they give no reference-free signal of whether the resulting geometry is right when the
+input images are degraded. We measure how five classical degradations (exposure clipping, sensor noise, motion blur,
+low light and depth-dependent haze, each at four severities) change the pose and depth of all three models on
+TUM RGB-D, and test whether a photometric reprojection-consistency score $P$ (SSIM\,+\,L1 between an image and its
+neighbour warped by the predicted geometry) can detect failures, whether frequency-domain statistics explain them, and
+whether $P$ can decide when classical enhancement helps. The study covers 100 clean pairs and
+\(3\times7200\) paired degraded runs plus \(3\times5760\) enhanced runs.
+Motion blur at 35\,px is the most damaging degradation: pose AUC@10 falls from \degDClean/\degMClean/\degVClean\
+(DUSt3R/MASt3R/VGGT, same 60 pairs) to \degDblurFour/\degMblurFour/\degVblurFour.
+Exposure clipping significantly hurts all three models, as predicted.
+Contrary to our prediction, confidence does not stay high: under level-4 haze DUSt3R and MASt3R keep only
+\degDhazeConfRatio\ and \degMhazeConfRatio\ of their clean confidence. Pooled over scenes, the deployable $P$ is no better a
+failure detector than confidence (AUROC \detDPd/\detMPd/\detVPd\ vs.\ \detDConf/\detMConf/\detVConf).
+Post-hoc diagnostics show why. $P$ varies more between scenes than between correct and failed runs, and most rotation
+failures come from a PnP ambiguity on near-planar scenes, where a wrong pose still warps the plane correctly. Within a
+pair, oracle $P$ does separate failures (AUROC \dgDPoWithin/\dgMPoWithin/\dgVPoWithin).
+The retained high-frequency energy $\rho$ is only weakly related to error; retained local contrast explains blur and haze
+better. P-guided enhancement selection reaches AUC@10 \selDP/\selMP/\selVP, against \selDAlways/\selMAlways/\selVAlways\
+for always enhancing and \selDNever/\selMNever/\selVNever\ for never enhancing.
+
+\noindent Part II turns these findings into a classical image-processing front-end for navigation, with six stages:
+Sense, Assess, Restore, Reconstruct, Verify and Act (\fbNrows\ further runs).
+\begin{itemize}
+\item \textbf{Assess.} A no-reference detector identifies the degradation type with \nrAcc\ accuracy, and \nrLoso\ on
+unseen scenes, in about 50\,ms per frame. A cepstral estimate recovers the motion PSF to within a pixel.
+\item \textbf{Restore.} In a bank of 13 restorations from the course, only a third of the model--degradation--severity
+cells contain a restoration with a significant pose gain. The best filter differs by model: Wiener deconvolution with a
+blind PSF adds about 0.15 AUC@10 for MASt3R under severe blur but hurts VGGT.
+\item \textbf{Image quality vs.\ geometry.} PSNR gains do not predict pose gains (Spearman \fbSpPsnr), and
+\fbFracUpDown\ of restorations raise PSNR while lowering pose accuracy.
+\item \textbf{Act.} On a virtual laser scan, degradation doubles the fraction of obstacle ranges overestimated by more
+than 10\% in the worst cases, and the right restoration brings it back towards the clean level.
+\item \textbf{Verify.} As a gate deciding which frames a robot accepts, confidence is better than $P$, because the frames
+with the lowest $P$ are, for DUSt3R and VGGT, textureless walls where pose fails.
+\end{itemize}
+\end{abstract}
+
+\section{Introduction}
+Learned feed-forward reconstruction is attractive for robots because one network pass turns two images into dense,
+dense geometry (up to scale) and a relative pose. Robots, however, see over- and under-exposed, noisy, blurred, dark and hazy
+images, and the models' own confidence is trained on clean data. This project asks three questions on a controlled,
+fully paired benchmark:
+\begin{enumerate}
+\item \textbf{Robustness.} How do pose and depth of DUSt3R, MASt3R and VGGT degrade under five physically modelled
+      degradations, and where does each model break?
+\item \textbf{Detection.} Can a reference-free photometric reprojection score $P$, computed only from the two input
+      images and the model's own output, flag failures better than the model's confidence?
+\item \textbf{Explanation and correction.} Do frequency-domain statistics explain the failures, and can $P$ decide
+      whether classical enhancement (CLAHE, non-local means, dark-channel dehazing) should be applied?
+\end{enumerate}
+The proposal committed to seven outcomes; Table~\ref{tab:outcomes} maps each to where it is delivered. No new model is
+trained, no model is fine-tuned, and no multi-view global alignment is used.
+
+\begin{table}[h]
+\centering\small
+\caption{Committed outcomes of the proposal and where each is delivered.}\label{tab:outcomes}
+\begin{tabular}{@{}rlp{7.6cm}@{}}
+\toprule
+& Outcome & Delivered \\
+\midrule
+1 & Reproducible implementation, single script & \texttt{dip/run\_all.py}; \texttt{README.md}; all numbers in this report are generated macros \\
+2 & Harness validation & Sec.~\ref{sec:validation}, Fig.~\ref{fig:F2_harness_validation} \\
+3 & Clean baseline, 100 pairs, 3 baselines & Sec.~\ref{sec:clean}, Table~\ref{tab:clean} \\
+4 & Degradation study, 60 pairs, $5\times4\times2\times3$ per model & Sec.~\ref{sec:degrade}; 7200 runs per model \\
+5 & Failure detection and spectral explanation & Sec.~\ref{sec:detect}, \ref{sec:explain} \\
+6 & Enhancement and P-guided selection & Sec.~\ref{sec:enhance}; 5760 runs per model \\
+7 & Report, presentation, failure cases, prediction outcomes & this report (Sec.~\ref{sec:predictions}, \ref{sec:cases}); \texttt{slides.pdf} \\
++ & Extension: DIP navigation front-end & Sec.~\ref{sec:part2}; \texttt{deck.pdf} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\input{method.tex}
+
+% =====================================================================================================================
+\section{Validation of the measurement harness}\label{sec:validation}
+Before any model was run we checked every hand-written operation against an independent reference
+(\texttt{tests/test\_classical\_ops.py}). SSIM maps agree with \texttt{skimage.metrics.structural\_similarity}
+to a maximum absolute difference of \ssimMaxDiff, for $3\times3$ and $7\times7$ windows, grey and colour. Bilinear
+sampling agrees with exact bilinear interpolation (SciPy \texttt{map\_coordinates}, order 1) to \bilinMaxDiff. The GPU
+implementation matches the NumPy reference. AUROC equals the Mann--Whitney statistic, and the pose-AUC routine
+reproduces hand-computed values.
+
+The harness was then validated end to end with \emph{ground-truth} geometry: GT depth of view 1 back-projected with the
+model-resolution intrinsics, and the GT relative pose (Fig.~\ref{fig:F2_harness_validation}). Rotating the pose by
+$0^\circ, 1^\circ, 2^\circ, 5^\circ, 10^\circ$ about five axes raises the mean $P$ strictly monotonically,
+\harnessPZero, \harnessPOne, \harnessPTwo, \harnessPFive, \harnessPTen, and the unperturbed GT is the minimum for
+\harnessGtMin\% of the 100 pairs. Per pair, $P$ is strictly monotonic over all five steps for \harnessMono\% of
+pairs. Ten of the thirteen non-monotonic steps are between $5^\circ$ and $10^\circ$, where coverage shrinks
+(\harnessCovZero$\to$\harnessCovTen): the pixels that remain are those whose warp happens to stay plausible. This selection effect is why coverage is always reported
+next to $P$.
+
+\fig[0.82\linewidth]{F2_harness_validation}{Harness validation with ground-truth geometry. Left: mean $P$ against the size
+of a rotation perturbation (100 pairs, five axes). Right: coverage of the valid set.}
+
+% =====================================================================================================================
+\section{Results}
+\subsection{Clean baseline}\label{sec:clean}
+Table~\ref{tab:clean} and Fig.~\ref{fig:F3_clean_baseline} report the 100 clean pairs. MASt3R is the most accurate
+(AUC@10 \cleanMAUC\ [\cleanMAUClo, \cleanMAUChi]), followed by DUSt3R (\cleanDAUC) and VGGT's PnP pose
+(\cleanVAUC). VGGT's own camera head is better than PnP on its point map (\cleanVheadAUC). Rotation is accurate
+for all models (median \cleanDrotMed/\cleanMrotMed/\cleanVrotMed$^\circ$, rotation-only AUC@10 near 0.9). The pose
+AUC is limited by translation \emph{direction}, which is poorly conditioned on the small baseline (about 8\,cm) and
+improves strongly with baseline. Depth is good for all three models (AbsRel \cleanDabsrel/\cleanMabsrel/\cleanVabsrel).
+With the calibrated intrinsics forced into PnP, AUC@10 collapses to \cleanDkKAUC/\cleanMkKAUC/\cleanVkKAUC\ because the
+translation direction absorbs the focal inconsistency (Sec.~\ref{sec:deviations}).
+
+Clean $P$ depends strongly on scene content: on low-texture scenes it is \catDLowP/\catMLowP/\catVLowP, on textured
+ones \catDTexP/\catMTexP/\catVTexP, about three to four times higher. A textureless wall looks the same whether the warp is right or wrong. This
+scene dependence is central to the detection results below.
+
+\begin{table}[t]
+\centering\scriptsize\setlength{\tabcolsep}{3.2pt}
+\caption{Clean baseline on 100 TUM pairs. Pose AUC at 5/10/20$^\circ$ of $\max(e_R,e_t)$ with 95\% pair-bootstrap CI for
+AUC@10; rotation-only AUC@10; median rotation and translation-direction errors ($^\circ$); AUC@10 with the calibrated
+$K$ in PnP; depth AbsRel and $\delta<1.25$; mean $P$ and coverage.}\label{tab:clean}
+\resizebox{\linewidth}{!}{\begin{tabular}{@{}llrcccccccccccc@{}}
+\toprule
+Model & baseline & $n$ & AUC@10 [CI] & AUC@5 & AUC@20 & rot AUC@10 & $\tilde e_R$ & $\tilde e_t$ & known-$K$ AUC@10 & AbsRel & $\delta_{1.25}$ & $P$ & cov. \\
+\midrule
+\tabin{generated/tab_clean.tex}
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\fig[0.9\linewidth]{F3_clean_baseline}{Clean pose accuracy by baseline (AUC@10 with 95\% CI) and the error distributions.}
+
+% ---------------------------------------------------------------------------------------------------------------------
+\subsection{Degradation study}\label{sec:degrade}
+Fig.~\ref{fig:F1_degradation_ladder} shows the degradation ladder on one frame and Table~\ref{tab:severity} gives the
+image-level severity. Fig.~\ref{fig:F4_pose_auc_vs_severity} and Table~\ref{tab:degauc} give pose AUC@10 for all
+$5\times4\times2$ conditions. Each point pools 60 pairs and 3 seeds; the clean column is the same 60 pairs.
+
+\fig{F1_degradation_ladder}{The five degradations at severities 1--4 on one TUM frame (applied in linear intensity at
+$640\times480$).}
+
+\begin{table}[t]
+\centering\scriptsize\setlength{\tabcolsep}{3.5pt}
+\caption{Image-level severity of each level (both views degraded, mean over the 60 pairs and 3 seeds): PSNR (dB) and
+SSIM against the clean frame, and retained high-frequency energy $\rho$.}\label{tab:severity}
+\begin{tabular}{@{}l cccc cccc cccc@{}}
+\toprule
+& \multicolumn{4}{c}{PSNR (dB)} & \multicolumn{4}{c}{SSIM} & \multicolumn{4}{c}{$\rho$} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}\cmidrule(l){10-13}
+Degradation & L1 & L2 & L3 & L4 & L1 & L2 & L3 & L4 & L1 & L2 & L3 & L4 \\
+\midrule
+\tabin{generated/tab_severity.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\fig{F4_pose_auc_vs_severity}{Pose AUC@10 against severity; solid lines: both views degraded (with 95\% pair-bootstrap
+band), dashed: only view 2 degraded. 60 pairs $\times$ 3 seeds per point.}
+
+\begin{table}[t]
+\centering\scriptsize\setlength{\tabcolsep}{3pt}
+\caption{Pose AUC@10 for every condition (60 pairs $\times$ 3 seeds; level 0 = clean). ``one'': view 2 degraded,
+``both'': both views degraded.}\label{tab:degauc}
+\begin{tabular}{@{}ll ccccc ccccc ccccc@{}}
+\toprule
+& & \multicolumn{5}{c}{DUSt3R} & \multicolumn{5}{c}{MASt3R} & \multicolumn{5}{c}{VGGT} \\
+\cmidrule(lr){3-7}\cmidrule(lr){8-12}\cmidrule(l){13-17}
+Degradation & views & 0 & 1 & 2 & 3 & 4 & 0 & 1 & 2 & 3 & 4 & 0 & 1 & 2 & 3 & 4 \\
+\midrule
+\tabin{generated/tab_degrade_auc.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Pose.} Motion blur is the most damaging degradation for every model. Pose AUC@10 drops modestly up to
+21\,px and then collapses at 35\,px, to \degDblurFour/\degMblurFour/\degVblurFour\ with both views blurred.
+Haze is second (\degDhazeFour/\degMhazeFour/\degVhazeFour). Level-4 exposure lowers AUC@10 to
+\degDexposureFour/\degMexposureFour/\degVexposureFour. Noise and low light separate the architectures: VGGT is
+essentially unaffected with both views degraded (noise \degVnoiseFour, low light \degVdarkFour, against \degVClean\
+clean), whereas DUSt3R and MASt3R fall to \degDdarkFour\ and \degMdarkFour\ under level-4 low light.
+Rotation-only AUC@10 falls much less, from about 0.9 to between \degDblurFourRot\ and \degVnoiseFourRot\ at level 4,
+with the lowest values under blur and haze (Fig.~\ref{fig:F4b_rot_auc_vs_severity} in the appendix). Most of the pose
+loss is therefore translation direction.
+
+\paragraph{Depth.} Depth is more robust than pose (Table~\ref{tab:depth}, Fig.~\ref{fig:F5_depth_absrel_vs_severity}).
+AbsRel rises from about 0.045 to at most 0.13. The largest increases are VGGT under haze (\degVhazeFourAbsrel), DUSt3R
+under blur (\degDblurFourAbsrel) and MASt3R under low light (\degMdarkFourAbsrel).
+
+\begin{table}[t]
+\centering\small\setlength{\tabcolsep}{4pt}
+\caption{View-1 depth AbsRel (median-scaled) at clean, level 2 and level 4 (both views degraded).}\label{tab:depth}
+\begin{tabular}{@{}l ccc ccc ccc@{}}
+\toprule
+& \multicolumn{3}{c}{DUSt3R} & \multicolumn{3}{c}{MASt3R} & \multicolumn{3}{c}{VGGT} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(l){8-10}
+Degradation & clean & L2 & L4 & clean & L2 & L4 & clean & L2 & L4 \\
+\midrule
+\tabin{generated/tab_degrade_depth.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Confidence, coverage and $P$.} Fig.~\ref{fig:F6_P_conf} shows how the signals respond. DUSt3R and MASt3R
+\emph{do} lower their confidence under degradation: level-4 haze leaves \degDhazeConfRatio\ and \degMhazeConfRatio\ of
+the clean value, and level-4 blur leaves \degDblurConfRatio\ and \degMblurConfRatio. VGGT's confidence moves less and in
+the wrong direction under noise and low light (\degVnoiseConfRatio\ and \degVdarkConfRatio\ of clean), although its
+geometry is unaffected there. Oracle $P$, which warps the \emph{clean} images with the degraded geometry, rises at
+level 4 of haze and blur (DUSt3R \degDCleanPo$\to$\degDhazePoFour\ and \degDblurPoFour). Deployable $P$, which can only
+use the degraded images, is dominated by the images themselves: it rises steeply with noise (DUSt3R
+\degDnoisePdFour\ at level 4) even though the geometry barely changes. For VGGT it falls under blur and haze (haze
+\degVhazePdFour), because smoothed, low-contrast images agree with each other whatever the geometry.
+
+\begin{figure}[t]
+\centering
+\IfFileExists{../figures/F6a_oracle_P_vs_severity.pdf}{\includegraphics[width=\linewidth]{F6a_oracle_P_vs_severity.pdf}}{}\\
+\IfFileExists{../figures/F6b_deploy_P_vs_severity.pdf}{\includegraphics[width=\linewidth]{F6b_deploy_P_vs_severity.pdf}}{}\\
+\IfFileExists{../figures/F6c_confidence_vs_severity.pdf}{\includegraphics[width=\linewidth]{F6c_confidence_vs_severity.pdf}}{}
+\caption{Oracle $P$ (top), deployable $P$ (middle) and mean confidence (bottom) against severity.}\label{fig:F6_P_conf}
+\end{figure}
+
+% ---------------------------------------------------------------------------------------------------------------------
+\subsection{Failure detection}\label{sec:detect}
+Table~\ref{tab:detection} and Fig.~\ref{fig:F7_failure_detection_auroc} report how well each signal ranks failed runs
+above successful ones. Higher $P$ means more suspicious, as do lower confidence and lower coverage. Rotation failures
+($e_R>10^\circ$) are rare: \detDnFail, \detMnFail\ and \detVnFail\ of \detDn\ runs per model. The secondary definition
+($\max(e_R,e_t)>20^\circ$) gives \detDnFailTwo, \detMnFailTwo\ and \detVnFailTwo.
+
+Pooled over all conditions, deployable $P$ is a weaker detector than confidence for DUSt3R and VGGT and ties it for
+MASt3R (\detDPd/\detMPd/\detVPd\ vs.\ \detDConf/\detMConf/\detVConf). Under the secondary definition it is near chance
+for DUSt3R and VGGT (\detDPdTwo, \detVPdTwo). These secondary failures are mostly translation-direction errors
+(86--87\% have $e_R\le10^\circ$), and 70--79\% are on the 8\,cm baseline. A likely reason for the weak signal is
+that a $20^\circ$ error in the direction of an 8\,cm translation moves the warp by only a few pixels at the 2--4\,m
+depths of these scenes, a change of the same order as the photometric effect of the degradation itself. Oracle $P$ is better than deployable $P$ for MASt3R (\detMPo) but not for DUSt3R (\detDPo).
+Coverage of the valid set, a by-product of computing $P$, is the best pooled detector for DUSt3R and VGGT
+(\detDCov, \detVCov).
+
+\begin{table}[t]
+\centering\scriptsize\setlength{\tabcolsep}{3pt}
+\caption{Failure detection over the degraded runs. AUROC for flagging failures by deployable $P$, oracle $P$,
+confidence and coverage, for rotation error $>10^\circ$ (primary, $n_f$ failures) and $\max(e_R,e_t)>20^\circ$ (secondary,
+$n_{f2}$); Spearman correlation of each signal with $\max(e_R,e_t)$. Confidence and coverage are negated, so an AUROC
+above 0.5 always means the signal flags failures.}\label{tab:detection}
+\begin{tabular}{@{}ll r cccc r ccc ccc@{}}
+\toprule
+& & & \multicolumn{4}{c}{AUROC, $e_R>10^\circ$} & & \multicolumn{3}{c}{AUROC, $\max>20^\circ$} & \multicolumn{3}{c}{Spearman with $\max(e_R,e_t)$} \\
+\cmidrule(lr){4-7}\cmidrule(lr){9-11}\cmidrule(l){12-14}
+Model & Degradation & $n_f$ & $\Pd$ & $\Po$ & conf & cov & $n_{f2}$ & $\Pd$ & $\Po$ & conf & $\Pd$ & $\Po$ & conf \\
+\midrule
+\tabin{generated/tab_detection.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\fig{F7_failure_detection_auroc}{AUROC of four signals for flagging failures, per degradation (number of failures in
+brackets) with 95\% pair-bootstrap CI. Top: rotation error $>10^\circ$; bottom: $\max(e_R,e_t)>20^\circ$.}
+
+\paragraph{Why $P$ under-performs: post-hoc diagnostics.} The following analysis was added \emph{after} the results
+above were seen and is reported as exploratory (\texttt{prc/diagnostics.py}, Table~\ref{tab:diag},
+Fig.~\ref{fig:F11_planar_failures}). Three findings explain the gap.
+\begin{enumerate}
+\item \emph{Failures are concentrated.} The rotation failures come from only \dgDnPairs, \dgMnPairs\ and \dgVnPairs\
+of the 60 pairs, and three pairs account for \dgDtopThree\%, \dgMtopThree\% and \dgVtopThree\% of them. Pooled
+AUROC is therefore mostly a comparison \emph{between scenes}, and clean $P$ itself varies between scenes three- to
+four-fold (Sec.~\ref{sec:clean}).
+\item \emph{The dominant failure is a planar PnP ambiguity that $P$ cannot see.} \dgMtopSeqShare\% of MASt3R's and
+\dgVtopSeqShare\% of VGGT's failures occur on \texttt{\dgMtopSeq}, a textured floor whose GT points lie within 0.6--0.8\%
+of a plane (RMS distance relative to median depth), against more than 8\% for every other pair. Per-pair failure rate correlates with
+non-planarity at Spearman \dgMplanRho\ (MASt3R) and \dgVplanRho\ (VGGT). For a plane, the warp is a homography that several
+poses explain almost equally well, and PnP can return a pose $30^\circ$ wrong that still warps the plane consistently.
+For VGGT, $P$ then stays at its clean level (Fig.~\ref{fig:F11_planar_failures}, right). VGGT's own camera head does not fall into this trap: on the runs where its
+PnP pose fails, the head's median rotation error is \dgVheadRot$^\circ$ (PnP: \dgVpnpRot$^\circ$), and its overall
+rotation failure rate is \dgVheadFail\% vs.\ \dgVpnpFail\% for PnP. DUSt3R's failures instead lie on the low-texture
+sequences (\dgDtopSeqShare\% on \texttt{\dgDtopSeq}), where $P$ is low for any warp.
+\item \emph{Within a scene, $P$ carries the signal.} Measured relative to the same pair's clean run, or within each
+pair that has both outcomes, oracle $P$ separates failures well: within-pair AUROC \dgDPoWithin, \dgMPoWithin\ and
+\dgVPoWithin. Deployable $P$ reaches \dgDPdWithin, \dgMPdWithin\ and \dgVPdWithin, close to confidence for MASt3R and
+VGGT (\dgMConfWithin, \dgVConfWithin) and below it for DUSt3R (\dgDConfWithin). These numbers are not deployable as such, because they need the
+clean run or several runs of the same scene. They do show that the score responds to geometric error once scene
+content is held fixed, which suggests normalising $P$ by a per-scene reference, for example from the previous frames
+of a video.
+\end{enumerate}
+
+\begin{table}[t]
+\centering\scriptsize\setlength{\tabcolsep}{4pt}
+\caption{Post-hoc diagnostics of rotation failures (exploratory, added after the results were seen). Spearman
+correlation between per-pair failure rate and scene non-planarity. Each AUROC triple: pooled / change relative to the
+same pair's clean run / mean within-pair AUROC over pairs with both outcomes.}\label{tab:diag}
+\begin{tabular}{@{}l rr r r ccc@{}}
+\toprule
+Model & failures & pairs & top-3 share & $r_s$(planarity) & $\Pd$ & $\Po$ & confidence \\
+\midrule
+\tabin{generated/tab_diagnostics.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\fig{F11_planar_failures}{Left: per-pair rate of rotation failures against how far the scene departs from a plane
+(GT depth). Right: on the pair with most failures (a textured floor), VGGT's PnP poses more than $30^\circ$ wrong keep oracle $P$
+at its clean level, because a plane warps consistently under a family of poses; MASt3R's $P$ rises only for its largest
+errors. The values at $P=1$ are runs whose valid set fell below the minimum coverage.}
+
+% ---------------------------------------------------------------------------------------------------------------------
+\subsection{Frequency-domain explanation}\label{sec:explain}
+Fig.~\ref{fig:F8_radial_spectra} shows the radial power spectra. Blur removes energy above about 0.05--0.1\,cycles/px, noise
+adds a white floor, low light lowers the spectrum and adds a floor, haze scales the whole spectrum down, and exposure
+changes it little apart from extra high-frequency energy at clipping edges. Fig.~\ref{fig:F9_explanation_spearman} and Table~\ref{tab:explain} correlate the three
+image statistics with pose error within each degradation. $\rho$ is only weakly related to error. Its strongest
+correlations are under blur ($-0.15$, $-0.11$, $-0.07$) and haze (up to $-0.22$), and under noise it is uncorrelated,
+because added noise raises $\rho$ without changing the geometry for VGGT and barely for the others. Retained local
+contrast explains blur better ($r_s$ between $-0.24$ and $-0.34$) and haze somewhat better ($-0.18$ to $-0.30$), and
+clipped fraction is the most informative of the three statistics for exposure ($+0.10$ to $+0.25$). Each degradation therefore fails through its own image property, not through a single lost-high-frequency
+mechanism. These correlations pool pairs, and between-pair differences in difficulty limit them, as in
+Sec.~\ref{sec:detect}.
+
+\fig{F8_radial_spectra}{Radially averaged power spectra of one view at each severity. The dotted line is $r_0=0.25$
+cycles/px, above which $\rho$ is measured.}
+
+\fig{F9_explanation_spearman}{Spearman correlation between pose error $\max(e_R,e_t)$ and the retained high-frequency
+energy $\rho$, retained local contrast and clipped fraction, per degradation (60 pairs $\times$ 4 levels $\times$ 2
+settings $\times$ 3 seeds per bar). Haze produces no clipping.}
+
+\begin{table}[t]
+\centering\scriptsize\setlength{\tabcolsep}{3.5pt}
+\caption{Spearman correlation of pose error with $\rho$, retained contrast and clipped fraction. Bold: $|r_s|\geq0.2$ with
+$p<0.05$ (the pre-registered criterion of prediction iii).}\label{tab:explain}
+\begin{tabular}{@{}l ccc ccc ccc@{}}
+\toprule
+& \multicolumn{3}{c}{DUSt3R} & \multicolumn{3}{c}{MASt3R} & \multicolumn{3}{c}{VGGT} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(l){8-10}
+Degradation & $\rho$ & contrast & clip & $\rho$ & contrast & clip & $\rho$ & contrast & clip \\
+\midrule
+\tabin{generated/tab_explain.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ---------------------------------------------------------------------------------------------------------------------
+\subsection{Enhancement and P-guided selection}\label{sec:enhance}
+\input{enhance_text.tex}
+
+% ---------------------------------------------------------------------------------------------------------------------
+\subsection{Runtime}
+Table~\ref{tab:runtime} gives per-run times on one RTX A4000 shared by two processes, so the absolute times are
+pessimistic. Computing $P$ (both directions, on the GPU) costs roughly a tenth of a forward pass. In the DUSt3R/MASt3R
+process, preparing the degraded inputs takes \rtPrepDeg\,ms per run on the CPU, and \rtPrepEnh\,ms including the
+matched enhancement.
+
+\begin{table}[h]
+\centering\small
+\caption{Mean wall-clock time per run (ms).}\label{tab:runtime}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Model & inference & PnP & $P$ (both directions) \\
+\midrule
+\tabin{generated/tab_runtime.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================================================================
+\section{Comparative analysis}\label{sec:comparative}
+\paragraph{1. Across models: does a matching head or multi-view training add robustness, or only clean accuracy?}
+Both matter, but for different degradations. MASt3R's matching head gives the best clean accuracy and the best one-view
+robustness to exposure and haze: with only view 2 degraded it keeps AUC@10 \degMexposureFourOne\ and
+\degMhazeFourOne\ at level 4, against \degDexposureFourOne/\degDhazeFourOne\ for DUSt3R. VGGT is the most robust to
+noise and low light with both views degraded (no loss), but the least accurate on clean pairs with PnP. Its own camera
+head is more accurate than PnP and avoids the planar failure mode. No architecture protects against strong motion blur.
+
+\paragraph{2. Break points: which degradation hurts most, and where does pose accuracy collapse?}
+Motion blur, with a clear break between 21\,px and 35\,px for all models (Table~\ref{tab:degauc}); then haze at
+$\beta=1.2$\,m$^{-1}$. Exposure and noise cause gradual losses with no collapse.
+
+\paragraph{3. Asymmetric vs.\ symmetric: is a mismatch between views worse than uniform degradation?}
+It depends on the model and the degradation (Table~\ref{tab:degauc}, level 4). For MASt3R, degrading only view 2 is
+milder than degrading both in every case (e.g.\ low light \degMdarkFourOne\ vs.\ \degMdarkFour), except blur where
+they are equal. For VGGT the mismatch is \emph{worse} under noise (\degVnoiseFourOne\ vs.\ \degVnoiseFour), low light
+(\degVdarkFourOne\ vs.\ \degVdarkFour) and exposure (\degVexposureFourOne\ vs.\ \degVexposureFour), and milder under
+blur and haze. DUSt3R is in between: the mismatch is worse under low light (\degDdarkFourOne\ vs.\ \degDdarkFour) and
+haze (\degDhazeFourOne\ vs.\ \degDhazeFour). Photometric mismatches between the views (a dark or noisy view next to a
+clean one) hurt VGGT and DUSt3R more than the same degradation applied to both; geometric smearing (blur) does not.
+
+\paragraph{4. Confidence vs.\ $P$: do models stay confidently wrong, and does $P$ catch what confidence misses?}
+Mostly no. DUSt3R and MASt3R lower their confidence when degraded, and confidence is the better pooled detector. The
+confidently-wrong cases do exist, and they are the planar PnP failures (Sec.~\ref{sec:detect}, case V2 below). $P$
+does not catch these either, because the wrong pose is photometrically consistent. $P$ is informative within a scene
+(Table~\ref{tab:diag}). VGGT's confidence even increases under noise and low light, where its geometry is unaffected.
+
+\paragraph{5. Mechanism: does lost high-frequency energy explain failure across degradations?}
+No. $\rho$ is weakly related to error everywhere. Blur and haze act through lost local contrast, exposure through
+clipping, and noise and low light through a combination that VGGT tolerates and the DUSt3R family does not.
+
+\paragraph{6. Enhancement: does it restore accuracy, do its artefacts hurt, and can $P$ decide?}
+See Sec.~\ref{sec:enhance} and Table~\ref{tab:selection}.
+\input{enhance_q6.tex}
+
+% =====================================================================================================================
+\section{Advance predictions}\label{sec:predictions}
+The four predictions and their decision rules were fixed in the proposal and in \texttt{prc/analysis.py} before the
+degraded results existed. Table~\ref{tab:predictions} gives the evidence.
+\begin{enumerate}[label=(\roman*)]
+\item \emph{Exposure clipping hurts all models}: \predOne. Level-4 exposure lowers AUC@10 relative to clean for every
+model, with the paired 95\% CI of the difference below zero. Over-exposure alone, where highlights are clipped, costs
+1.5--2 times as much as over- and under-exposure pooled.
+\item \emph{Confidence stays high under haze and low light while oracle $P$ rises, so $P$ has a higher AUROC than
+confidence}: oracle $P$ rises (\predTwoP), confidence stays high (\predTwoConf), and $P$ beats confidence
+(\predTwoAUROC; secondary definition: \predTwoAUROCsec). The AUROC part holds only for MASt3R, on the primary
+definition.
+\item \emph{$\rho$ predicts failure under blur and noise but not under exposure or haze}: \predThree. No
+correlation reaches the $|r_s|\geq0.2$ threshold for blur or noise; the only one that does is DUSt3R under haze,
+which is the opposite of the prediction.
+\item \emph{P-guided selection beats always-enhance}: \predFour. The point estimate is positive for all three
+models, and the paired CI excludes zero for DUSt3R and MASt3R but not for VGGT (Table~\ref{tab:predictions}). P-guided
+selection does not, however, beat never-enhancing for DUSt3R (Sec.~\ref{sec:enhance}).
+\end{enumerate}
+
+\begin{table}[h]
+\centering\scriptsize\setlength{\tabcolsep}{3pt}
+\caption{Evidence for the advance predictions. (i) Change in AUC@10 at exposure level 4 vs.\ clean, with paired CI.
+(ii) Confidence at level 4 relative to clean (haze / low light); pooled AUROC of deployable $P$ vs.\ confidence on
+haze and low-light runs (failures in brackets), for the primary and secondary failure definitions.
+(iii) Spearman$(\rho,\max(e_R,e_t))$ for blur, noise, exposure and haze. (iv) AUC@10 of P-guided minus always-enhance,
+with CI.}\label{tab:predictions}
+\resizebox{\linewidth}{!}{\begin{tabular}{@{}l c c c c c c@{}}
+\toprule
+Model & (i) $\Delta$AUC@10 [CI] & (ii) conf ratio & (ii) AUROC, $e_R>10^\circ$ & (ii) AUROC, $\max>20^\circ$ & (iii) $r_s$: blur noise exp.\ haze & (iv) $\Delta$AUC@10 [CI] \\
+\midrule
+\tabin{generated/tab_predictions.tex}
+\bottomrule
+\end{tabular}}
+\end{table}
+
+% =====================================================================================================================
+\section{Failure cases}\label{sec:cases}
+The cases were selected by fixed rules in \texttt{prc/visuals.py}, not by eye.
+V1 is the pair with the best clean MASt3R pose, followed across blur levels. V2 is the failed run with the highest
+confidence relative to its clean run. V3 is the run that enhancement hurt most. V4 shows the V1 point maps from above.
+\input{cases_text.tex}
+
+% =====================================================================================================================
+\input{part2.tex}
+
+\section{Decisions and deviations from the proposal}\label{sec:deviations}
+Each decision below was made before the results it affects were computed, unless stated otherwise.
+\begin{enumerate}
+\item \textbf{Fitted focal for PnP and $P$.} The proposal used the known $K$. With it, clean AUC@10 was
+\cleanDkKAUC/\cleanMkKAUC/\cleanVkKAUC\ and median translation errors \cleanDkKtransMed/\cleanMkKtransMed/\cleanVkKtransMed$^\circ$,
+while rotation stayed at \cleanDkKrotMed/\cleanMkKrotMed/\cleanVkKrotMed$^\circ$. PnP on GT points with the same code
+gives $0^\circ$ error, so the cause is the model's implied focal length, not the pipeline. The known-$K$ results are
+kept as extra columns.
+\item \textbf{Per-model confidence threshold} (20\% quantile on clean pairs: \thrD, \thrM, \thrV). A single
+absolute threshold removed every VGGT pixel on low-texture scenes.
+\item \textbf{Per-sequence frame gaps} targeting 8/16/32\,cm, plus minimum translation (5\,cm) and overlap (50\%).
+One global gap would give 1--3\,cm baselines on the slow fr3 sequences.
+\item \textbf{Secondary failure definition} $\max(e_R,e_t)>20^\circ$, fixed before the full results, because the
+early runs showed that rotation failures are rare.
+\item \textbf{Exposure direction} (over or under) is drawn per pair and seed, shared by both views.
+\item \textbf{Enhancement applied to both views}, and P-guided selection scores both candidates on the raw degraded
+images, since a deployed system cannot know which view is degraded.
+\item \textbf{Post-hoc diagnostics} (Sec.~\ref{sec:detect}, Table~\ref{tab:diag}) were added after the detection
+results were seen and are labelled exploratory.
+\end{enumerate}
+
+\section{Limitations}
+\begin{itemize}
+\item Degradations are synthetic and applied to 8-bit sRGB frames through an approximate inverse transfer function,
+not to raw sensor data. Real motion blur is spatially varying and accompanied by rolling shutter.
+\item Two-view only. Multi-view VGGT inference and global alignment, which would mitigate the planar ambiguity, are
+out of scope.
+\item Rotation failures are few and concentrated in a handful of scenes, so the primary-definition AUROCs have wide
+intervals (Fig.~\ref{fig:F7_failure_detection_auroc}).
+\item TUM RGB-D has six indoor sequences of three scene types. Planar and low-texture scenes are over-represented in
+the failures, and other datasets may fail differently.
+\item Haze uses GT depth with nearest-neighbour hole filling, which leaves small artefacts at depth discontinuities.
+\end{itemize}
+
+\section{Conclusion}
+Feed-forward two-view reconstruction is surprisingly robust to exposure, noise and moderate low light, and its depth is
+more robust than its pose. Strong motion blur and dense haze break all three models. The models' confidence is more
+honest than we predicted, and the photometric reprojection score, although validated as a measure of geometric
+consistency, is a weaker pooled failure detector than confidence. It is blind to errors that are photometrically
+consistent, mainly the pose ambiguity of near-planar scenes, and its scale depends on scene content. Within a scene
+it tracks geometric error, which points to a practical use on a robot: compare $P$ to its own recent history rather than
+to a fixed threshold, and prefer a learned pose head over PnP on planar scenes.
+
+Part II shows that classical image processing earns its place in a navigation stack only when it is chosen and judged
+by the geometry it produces. A millisecond-scale no-reference assessment reliably identifies what is wrong with a frame
+and even recovers the motion PSF. Which restoration then helps depends on the model, and PSNR is no guide. Selected per
+model and degradation, restoration recovers part of the lost pose accuracy and reduces unsafe range overestimates, while
+a ground-truth oracle shows that a better selector could recover much more. The deployable recipe is therefore:
+\begin{enumerate}
+\item assess every frame;
+\item restore with the filter matched to the degradation and to the model;
+\item reconstruct;
+\item gate on confidence;
+\item refuse to update the costmap when the gate rejects a frame.
+\end{enumerate}
+
+\appendix
+\section{Additional figures}
+\fig{F4b_rot_auc_vs_severity}{Rotation-only AUC@10 against severity.}
+\fig{F5_depth_absrel_vs_severity}{View-1 depth AbsRel against severity.}
+\fig{F6d_coverage_vs_severity}{Coverage of the valid set against severity.}
+\fig[0.9\linewidth]{F1b_enhancement_examples}{The matched enhancement applied to level-3 degraded frames.}
+
+\section{Reproduction}
+\texttt{source env.sh; python run\_all.py} runs data checks, unit tests, the manifest, calibration, validation, the
+clean, degrade and enhance stages, analysis, figures, failure cases and this report. Every stage resumes from its CSV.
+Raw results: \texttt{results/raw/*.csv}. Tables: \texttt{results/tables}. Prediction verdicts:
+\texttt{results/predictions.json}. Diagnostics: \texttt{results/diagnostics.json}.
+
+\end{document}

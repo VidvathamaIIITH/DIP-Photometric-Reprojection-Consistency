@@ -1,0 +1,326 @@
+% Presentation. Numbers come from generated/macros.tex (prc/report_numbers.py). Build: report/build.sh
+% slides_notes.tex inputs this file with speaker notes shown on a second page per slide.
+\documentclass[aspectratio=169,10pt]{beamer}
+\usepackage{fontspec}
+\setsansfont{Noto Sans}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{amsmath}
+\input{generated/macros.tex}
+\ifdefined\shownotes \setbeameroption{show notes} \setbeamertemplate{note page}[plain] \setbeamerfont{note page}{size=\large} \fi
+\definecolor{ink}{HTML}{121820}
+\definecolor{muted}{HTML}{56606D}
+\definecolor{accent}{HTML}{0D7A5A}
+\definecolor{soft}{HTML}{D9F0E7}
+\definecolor{good}{HTML}{0D7A5A}
+\definecolor{bad}{HTML}{B4321E}
+\definecolor{dcol}{HTML}{EB6834}
+\definecolor{mcol}{HTML}{1BAF7A}
+\definecolor{vcol}{HTML}{2A78D6}
+\setbeamercolor{normal text}{fg=ink,bg=white}
+\setbeamercolor{frametitle}{fg=ink,bg=white}
+\setbeamercolor{title}{fg=ink}
+\setbeamercolor{structure}{fg=accent}
+\setbeamercolor{itemize item}{fg=accent}
+\setbeamercolor{block title}{fg=white,bg=accent}
+\setbeamercolor{block body}{bg=soft}
+\setbeamerfont{frametitle}{size=\Large,series=\bfseries}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{itemize items}[circle]
+\setbeamertemplate{frametitle}{\vskip6pt\insertframetitle\par\vskip-2pt{\color{accent}\rule{2.2cm}{1.6pt}}\vskip2pt}
+\setbeamertemplate{footline}{\hfill{\color{muted}\scriptsize Photometric reprojection consistency under degradation \quad \insertframenumber/\inserttotalframenumber}\hspace{10pt}\vskip6pt}
+\graphicspath{{../figures/}}
+\makeatletter\newcommand{\tabin}[1]{\@@input #1 }\makeatother
+\newcommand{\D}{\textcolor{dcol}{\textbf{DUSt3R}}}
+\newcommand{\M}{\textcolor{mcol}{\textbf{MASt3R}}}
+\newcommand{\V}{\textcolor{vcol}{\textbf{VGGT}}}
+\newcommand{\take}[1]{\begin{block}{}\small #1\end{block}}
+\newcommand{\img}[2][\linewidth]{\IfFileExists{../figures/#2.pdf}{\includegraphics[width=#1]{#2.pdf}}{\fbox{missing \detokenize{#2}}}}
+
+\title{\textbf{Photometric Reprojection Consistency for\\ Feed-forward 3D Reconstruction under Image Degradation}}
+\author{Vidvathama R \quad 2024122002}
+\date{Digital Image Processing \quad October 2026}
+
+\begin{document}
+
+% 1 ----------------------------------------------------------------------------------------------------------------
+\begin{frame}[plain]
+\vfill
+{\color{accent}\small DUSt3R · MASt3R · VGGT · TUM RGB-D}\par\vskip6pt
+{\usebeamerfont{title}\usebeamercolor[fg]{title}\Large\inserttitle\par}\vskip10pt
+\insertauthor\par{\color{muted}\insertdate}\par\vskip12pt
+\img{F1_degradation_ladder}
+\vfill
+\note{I studied how three feed-forward 3D models behave when images are degraded, and whether a photometric
+consistency score can tell when their geometry is wrong. Everything is two-view, inference only, on TUM RGB-D.}
+\end{frame}
+
+% 2 ----------------------------------------------------------------------------------------------------------------
+\begin{frame}{Question and pipeline}
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}\small
+Two images $\to$ model $\to$ pointmaps $X^{1,1},X^{2,1}$ + confidence\\[2pt]
+$\to$ pose of camera 2 by \textbf{PnP-RANSAC}, depth $=z(X^{1,1})$\\[2pt]
+$\to$ \textbf{reprojection score} $P$: warp view 2 into view 1 with the predicted geometry and compare
+\[P_{1\to2}=\tfrac{1}{|\Omega|}\sum_{p\in\Omega}\tfrac{\alpha}{2}(1-\mathrm{SSIM})+(1-\alpha)|I_1-\hat I_1|,\ \alpha=0.85\]
+symmetric, masked by validity, occlusion and confidence.
+\begin{itemize}
+\item \textbf{oracle} $P$: warps the clean images (isolates geometric error)
+\item \textbf{deployable} $P$: warps the degraded images (all a robot has)
+\end{itemize}
+\end{column}
+\begin{column}{0.46\textwidth}\small
+\textbf{Three questions}
+\begin{enumerate}
+\item How do pose and depth degrade under exposure, noise, motion blur, low light and haze?
+\item Does $P$ flag failures better than the model's confidence?
+\item Do spectral statistics explain failures, and can $P$ decide when to enhance?
+\end{enumerate}
+\take{Scope: no training, no new model, no multi-view alignment.}
+\end{column}
+\end{columns}
+\note{The score is the standard self-supervised depth loss, used here as a test-time check. Oracle P is a diagnostic;
+only deployable P could run on a robot.}
+\end{frame}
+
+% 3 ----------------------------------------------------------------------------------------------------------------
+\begin{frame}{The harness is validated before any model is run}
+\begin{columns}[T]
+\begin{column}{0.55\textwidth}
+\img{F2_harness_validation}
+\end{column}
+\begin{column}{0.43\textwidth}\small
+\begin{itemize}
+\item SSIM = scikit-image (max diff \ssimMaxDiff); bilinear = exact (\bilinMaxDiff)
+\item GT depth + GT pose: $P$ minimal for \harnessGtMin\% of pairs
+\item Rotating the pose by $0,1,2,5,10^\circ$: mean $P$ \harnessPZero$\to$\harnessPOne$\to$\harnessPTwo$\to$\harnessPFive$\to$\harnessPTen
+\item Coverage shrinks at large errors (\harnessCovZero$\to$\harnessCovTen) $\Rightarrow$ always report it with $P$
+\end{itemize}
+\end{column}
+\end{columns}
+\note{This is committed outcome 2. With perfect geometry P is at its minimum, and it rises monotonically with pose
+error, so P measures geometric consistency.}
+\end{frame}
+
+% 4 ----------------------------------------------------------------------------------------------------------------
+\begin{frame}{Design}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Data}: TUM RGB-D, 6 sequences (cluttered, textured, low-texture), GT depth + mocap pose.\\[3pt]
+\textbf{Pairs}: per-sequence frame gaps for $\approx$8/16/32\,cm baselines, $\geq$5\,cm motion, $\geq$50\% overlap;
+100 clean pairs, 60 for degradation; frozen manifest.\\[3pt]
+\textbf{Degradations} in linear intensity, 4 levels: exposure $\pm1..4$\,EV, Gaussian noise, motion blur 5--35\,px,
+low light (Poisson--Gaussian), haze $I=Jt+A(1-t)$ with GT depth.
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{Grid}: 5 types $\times$ 4 levels $\times$ \{one, both\} views $\times$ 3 seeds $\times$ 60 pairs
+= 7200 runs per model, plus 5760 enhanced runs per model.\\[3pt]
+\textbf{Metrics}: pose AUC@5/10/20 of $\max(e_R,e_t)$, AbsRel, $\delta<1.25$, AUROC, Spearman, 95\% pair-bootstrap
+CIs.\\[3pt]
+\textbf{Failure}: $e_R>10^\circ$ (proposal); $\max(e_R,e_t)>20^\circ$ (secondary, fixed in advance).
+\end{column}
+\end{columns}
+\note{All three models see exactly the same degraded images, so every comparison is paired.}
+\end{frame}
+
+% 5 ----------------------------------------------------------------------------------------------------------------
+\begin{frame}{Clean baseline (100 pairs)}
+\centering\img[0.86\linewidth]{F3_clean_baseline}\raggedright\\[2pt]
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}\footnotesize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+& \D & \M & \V \\
+\midrule
+AUC@10 & \cleanDAUC & \cleanMAUC & \cleanVAUC \\
+rot.\ AUC@10 & \cleanDrotAUC & \cleanMrotAUC & \cleanVrotAUC \\
+AbsRel & \cleanDabsrel & \cleanMabsrel & \cleanVabsrel \\
+known-$K$ AUC@10 & \cleanDkKAUC & \cleanMkKAUC & \cleanVkKAUC \\
+\bottomrule
+\end{tabular}\quad VGGT head: \cleanVheadAUC
+\end{column}
+\begin{column}{0.5\textwidth}
+\take{The implied focal differs from the calibrated one by a median of \cleanDfocalDev/\cleanMfocalDev/\cleanVfocalDev\%;
+forcing the known $K$ ruins translation, so the focal is fitted to the pointmap (no GT).}
+\end{column}
+\end{columns}
+\note{Rotation is excellent; the limit is translation direction on 8 cm baselines. The fitted focal is my main
+deviation from the proposal; the known-K numbers are still reported.}
+\end{frame}
+
+% 6 ----------------------------------------------------------------------------------------------------------------
+\begin{frame}{Pose under degradation: motion blur breaks everything}
+\img{F4_pose_auc_vs_severity}\\[2pt]
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{itemize}
+\item Blur 35\,px: AUC@10 \degDClean/\degMClean/\degVClean\ $\to$ \degDblurFour/\degMblurFour/\degVblurFour
+\item Haze $\beta{=}1.2$: \degDhazeFour/\degMhazeFour/\degVhazeFour
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{itemize}
+\item \V\ ignores symmetric noise / low light (\degVnoiseFour, \degVdarkFour)
+\item but a \emph{mismatch} hurts it: one noisy view \degVnoiseFourOne
+\end{itemize}
+\end{column}
+\end{columns}
+\note{Solid: both views degraded; dashed: only view 2. The collapse is between 21 and 35 px of blur. VGGT tolerates
+consistent noise but not an appearance gap between its two inputs.}
+\end{frame}
+
+% 7 ----------------------------------------------------------------------------------------------------------------
+\begin{frame}{Confidence, oracle $P$ and deployable $P$}
+\begin{columns}[T]
+\begin{column}{0.62\textwidth}
+\img{F6c_confidence_vs_severity}\\
+\img{F6a_oracle_P_vs_severity}\\
+\img{F6b_deploy_P_vs_severity}
+\end{column}
+\begin{column}{0.36\textwidth}\small
+\begin{itemize}
+\item \D, \M\ \textbf{do} lose confidence: haze L4 keeps \degDhazeConfRatio\ / \degMhazeConfRatio
+\item \V's confidence \emph{rises} under noise (\degVnoiseConfRatio$\times$)
+\item Oracle $P$ rises with geometric error
+\item Deployable $P$ follows the \emph{image}: up with noise, down with blur and haze
+\end{itemize}
+\end{column}
+\end{columns}
+\note{Top to bottom: confidence, oracle P, deployable P. Deployable P is confounded by the degradation itself.}
+\end{frame}
+
+% 8 ----------------------------------------------------------------------------------------------------------------
+\begin{frame}{Failure detection: confidence wins when pooled}
+\img[0.8\linewidth]{F7_failure_detection_auroc}\\
+\small Pooled AUROC ($e_R>10^\circ$): deployable $P$ \detDPd/\detMPd/\detVPd\ vs.\ confidence \detDConf/\detMConf/\detVConf;
+coverage \detDCov/\detMCov/\detVCov.
+\note{Honest negative result: pooled over all scenes, deployable P is no better than confidence. Coverage, a by-product
+of computing P, is the strongest pooled signal for DUSt3R and VGGT.}
+\end{frame}
+
+% 9 ----------------------------------------------------------------------------------------------------------------
+\begin{frame}{Why: a planar PnP ambiguity that $P$ cannot see}
+\centering\img[0.8\linewidth]{F11_planar_failures}\raggedright
+\small
+\begin{itemize}
+\item Failures come from only \dgDnPairs/\dgMnPairs/\dgVnPairs\ of 60 pairs; \dgMtopSeqShare\% of MASt3R's are on a textured floor
+(\texttt{\dgMtopSeq}), within 0.8\% of a plane
+\item A wrong pose still warps a plane consistently $\Rightarrow$ $P$ stays low; \V's camera head is not fooled
+(median \dgVheadRot$^\circ$ where PnP gives \dgVpnpRot$^\circ$)
+\end{itemize}
+\note{This is a post-hoc diagnosis, labelled as such in the report. Planarity was measured from GT depth.}
+\end{frame}
+
+% 10 ---------------------------------------------------------------------------------------------------------------
+\begin{frame}{Within a scene, $P$ does carry the signal}
+\small
+\begin{tabular}{@{}l ccc ccc@{}}
+\toprule
+& \multicolumn{3}{c}{pooled AUROC} & \multicolumn{3}{c}{within-pair AUROC} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-7}
+& oracle $P$ & deploy.\ $P$ & conf. & oracle $P$ & deploy.\ $P$ & conf. \\
+\midrule
+\D & \dgDPo & \dgDPd & \dgDConf & \dgDPoWithin & \dgDPdWithin & \dgDConfWithin \\
+\M & \dgMPo & \dgMPd & \dgMConf & \dgMPoWithin & \dgMPdWithin & \dgMConfWithin \\
+\V & \dgVPo & \dgVPd & \dgVConf & \dgVPoWithin & \dgVPdWithin & \dgVConfWithin \\
+\bottomrule
+\end{tabular}\\[8pt]
+\begin{itemize}
+\item Clean $P$ differs 3--4$\times$ between scenes (low-texture \catMLowP, textured \catMTexP\ for MASt3R)
+\item Pooled AUROC mostly compares scenes; within a pair, oracle $P$ separates failures well
+\end{itemize}
+\take{Implication for a robot: compare $P$ with its own recent history in the same scene, not with a global threshold.}
+\note{Within-pair numbers are not directly deployable, but they show what normalising P per scene could buy.}
+\end{frame}
+
+% 11 ---------------------------------------------------------------------------------------------------------------
+\begin{frame}{Frequency-domain explanation}
+\img{F8_radial_spectra}\\
+\img[0.78\linewidth]{F9_explanation_spearman}\\
+\small $\rho$ (retained high-frequency energy) is weak everywhere; lost \textbf{contrast} explains blur and haze,
+\textbf{clipping} explains exposure.
+\note{Each degradation fails through its own image property; there is no single lost-high-frequency mechanism.}
+\end{frame}
+
+% 12 ---------------------------------------------------------------------------------------------------------------
+\begin{frame}{Enhancement and P-guided selection}
+\centering\img[0.9\linewidth]{F10_enhancement_selection}\raggedright\\[2pt]
+\begin{columns}[T]
+\begin{column}{0.42\textwidth}\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+AUC@10 & never & always & P-guided & oracle \\
+\midrule
+\D & \selDNever & \selDAlways & \selDP & \selDOracle \\
+\M & \selMNever & \selMAlways & \selMP & \selMOracle \\
+\V & \selVNever & \selVAlways & \selVP & \selVOracle \\
+\bottomrule
+\end{tabular}
+\end{column}
+\begin{column}{0.56\textwidth}\footnotesize
+\input{slide_enhance.tex}
+\end{column}
+\end{columns}
+\note{The P-guided rule runs both raw and enhanced inputs and keeps the geometry with the lower deployable P, both
+scored on the same raw images.}
+\end{frame}
+
+% 13 ---------------------------------------------------------------------------------------------------------------
+\begin{frame}{Failure case: confident but wrong}
+\centering\img[0.92\linewidth]{V2_confident_but_wrong}
+\note{Case chosen by a fixed rule: the failed run with the highest confidence relative to its own clean run.}
+\end{frame}
+
+% 14 ---------------------------------------------------------------------------------------------------------------
+\begin{frame}{Advance predictions}
+\small
+\begin{tabular}{@{}p{0.52\linewidth}p{0.42\linewidth}@{}}
+\toprule
+Prediction (fixed before results) & Outcome \\
+\midrule
+(i) Exposure clipping hurts all models & \predOne \\
+(ii) Confidence stays high under haze / low light & \predTwoConf \\
+\phantom{(ii)} Oracle $P$ rises & \predTwoP \\
+\phantom{(ii)} $P$ has higher AUROC than confidence & \predTwoAUROC\ (only MASt3R) \\
+(iii) $\rho$ predicts failure under blur and noise only & \predThree \\
+(iv) P-guided selection beats always-enhance & \predFour\ (significant for DUSt3R, MASt3R) \\
+\bottomrule
+\end{tabular}\\[8pt]
+Every prediction is reported whether or not it holds; decision rules are in \texttt{prc/analysis.py}.
+\note{Two of the more interesting predictions failed, and the failures are informative: the models are less
+overconfident than expected, and P's blind spot is photometrically consistent geometry.}
+\end{frame}
+
+% 15 ---------------------------------------------------------------------------------------------------------------
+\begin{frame}{Conclusions}
+\small
+\begin{itemize}
+\item Feed-forward two-view reconstruction is robust to exposure, noise and moderate low light; depth is more robust
+than pose. Strong \textbf{motion blur} and dense \textbf{haze} break all three models.
+\item \V\ is the most robust to sensor noise but sensitive to a mismatch between its views; \M\ is the most accurate.
+\item Confidence is more honest than predicted. Pooled, $P$ does not beat it, because $P$ depends on scene content and
+is blind to planar pose ambiguity. Within a scene, $P$ tracks geometric error.
+\item Spectral energy alone does not explain failures; each degradation acts through its own image property.
+\end{itemize}
+\take{Limitations: synthetic degradations on 8-bit frames, two views only, one indoor dataset, few rotation failures.}
+\note{Close with the practical recommendation: use per-scene normalised P and a learned pose head on planar scenes.}
+\end{frame}
+
+% 16 ---------------------------------------------------------------------------------------------------------------
+\begin{frame}{Backup: decisions and deviations}
+\small
+\begin{enumerate}
+\item Fitted focal (known principal point) for PnP and $P$; known-$K$ results kept.
+\item Per-model confidence threshold: 20\% clean quantile (\thrD, \thrM, \thrV).
+\item Per-sequence frame gaps for comparable metric baselines.
+\item Secondary failure definition $\max(e_R,e_t)>20^\circ$, fixed before the full results.
+\item Exposure direction drawn per pair and seed; one-view setting degrades view 2.
+\item Enhancement applied to both views; selection scores both candidates on the raw images.
+\item Planarity and within-pair analyses are post hoc and labelled as such.
+\end{enumerate}
+\note{Each deviation was decided before the affected results were computed, except item 7.}
+\end{frame}
+
+\end{document}

@@ -1,0 +1,123 @@
+% Method sections of the report (independent of results).
+\section{Method}
+
+\subsection{Models and two-view protocol}
+We evaluate the released checkpoints of DUSt3R (ViT-L encoder, ViT-B decoders, DPT head, 512 px), MASt3R
+(same backbone plus a dense local-feature head, metric pointmaps) and VGGT-1B, inference only and in their own code.
+Every model receives one ordered image pair $(I_1, I_2)$ and is used through the same interface:
+the pointmaps $X^{1,1}, X^{2,1}\in\mathbb{R}^{H\times W\times 3}$ of view-1 and view-2 pixels, both expressed in the
+camera-1 frame, and per-pixel confidences $C^1, C^2$. DUSt3R and MASt3R produce these directly (one forward pass on
+the ordered pair, $512\times384$). For VGGT we use its point head; its world frame is camera 1 ($518\times392$).
+All three parameterise confidence as $1+e^{(\cdot)}$. Inputs are passed in memory with exactly the resize and crop of
+each repository's own image loader, and the ground-truth depth and intrinsics are transformed identically
+(nearest-neighbour resize with centre-aligned sampling).
+
+\paragraph{Intrinsics consistent with the prediction.}
+The proposal recovers the camera-2 pose by PnP using the known intrinsics $K$. On the clean pairs the focal length
+implied by each model's pointmap differs from the calibrated one by a median of \cleanDfocalDev, \cleanMfocalDev\ and
+\cleanVfocalDev\% per pair (DUSt3R, MASt3R, VGGT), and forcing the calibrated $K$ turned this inconsistency into median
+translation-direction errors of \cleanDkKtransMed, \cleanMkKtransMed\ and \cleanVkKtransMed$^\circ$ while rotation stayed
+near 1$^\circ$ (Sec.~\ref{sec:deviations}). We therefore keep the known principal point $(c_x, c_y)$ and fit one focal
+length to the view-1 pointmap in closed form over confident pixels,
+\begin{equation}
+\hat f = \arg\min_f \sum_{p} \Big(u_p - c_x - f\tfrac{X_p}{Z_p}\Big)^2 + \Big(v_p - c_y - f\tfrac{Y_p}{Z_p}\Big)^2
+       = \frac{\sum_p \big[(X_p/Z_p)(u_p-c_x) + (Y_p/Z_p)(v_p-c_y)\big]}{\sum_p \big[(X_p/Z_p)^2+(Y_p/Z_p)^2\big]},
+\end{equation}
+which uses no ground truth. $\hat K$ is used for PnP and for the reprojection score; PnP with the known $K$ is
+recorded as well.
+
+\paragraph{Pose and depth.}
+Camera-2 pose $(R,t)$, mapping camera-1 to camera-2 coordinates, is recovered by PnP-RANSAC (EPnP minimal solver,
+3 px threshold, 1000 iterations, Levenberg--Marquardt refinement on inliers) from view-2 pixels and their predicted
+points $X^{2,1}$, using pixels whose confidence exceeds the model's threshold. VGGT's own camera head is reported as
+a secondary comparison. View-1 depth is the $z$-component of $X^{1,1}$. All outputs are up to scale; depth is median
+scaled per frame and translation is compared by direction.
+
+\paragraph{Confidence threshold.}
+The three confidence scales differ in practice: VGGT's point confidence sits at its floor of 1.0 on low-texture
+scenes. A single absolute threshold would remove nearly all VGGT pixels there, so each model's threshold is the
+20\% quantile of its own confidence over all pixels of the 100 clean pairs, fixed before any degraded run
+(DUSt3R 1.77, MASt3R 1.60, VGGT 1.00002).
+
+\subsection{Photometric reprojection consistency}
+Each view-1 pixel $p$ with predicted point $X(p)$ is projected into view 2 and the image is sampled bilinearly,
+\begin{equation}
+p' = \pi\big(\hat K (R X(p) + t)\big), \qquad \hat I_1(p) = I_2(p').
+\end{equation}
+Following the self-supervised depth literature ($\alpha = 0.85$),
+\begin{equation}
+P_{1\to2} = \frac{1}{|\Omega|}\sum_{p\in\Omega}\Big[\tfrac{\alpha}{2}\big(1 - \mathrm{SSIM}(p)\big) + (1-\alpha)\,\big|I_1(p) - \hat I_1(p)\big|\Big].
+\end{equation}
+The valid set $\Omega$ keeps pixels that project inside view 2 with positive depth, whose source confidence exceeds the
+model threshold, and whose projected depth agrees with view 2's own predicted depth at $p'$ within 10\% (occlusion
+test). SSIM uses a $3\times3$ uniform window with sample covariance, identical to scikit-image's definition, and
+$\Omega$ is eroded by that window so that every SSIM value comes from a fully valid window. The reverse direction
+projects the view-2 points $X^{2,1}$ (already in camera-1 coordinates) into view 1. $P$ is the mean of the two
+directions, and the coverage $|\Omega|/HW$ is reported beside it; a direction with less than 0.5\% coverage scores the
+worst value $P=1$. \emph{Oracle} $P$ warps the clean images with geometry predicted from the degraded inputs and
+isolates geometric error; \emph{deployable} $P$ warps the images the model actually received, which is all a robot has.
+Bilinear sampling, SSIM, projection, masking and erosion are implemented in this project (NumPy reference and a
+PyTorch GPU version) and validated in Sec.~\ref{sec:validation}.
+
+\subsection{Degradation models}
+All degradations are applied at the native $640\times480$ resolution, in approximately linear intensity (inverse sRGB
+transfer function), then converted back and quantised to 8 bits. Randomness is seeded per (pair, degradation, level,
+view, seed); three seeds are used.
+\begin{itemize}\itemsep1pt
+\item \textbf{Exposure:} gain $2^{\pm\mathrm{EV}}$ with clipping, $\mathrm{EV}\in\{1,2,3,4\}$; the direction (over or under) is drawn per pair and seed and shared by both views.
+\item \textbf{Noise:} additive Gaussian, $\sigma\in\{0.01,0.02,0.04,0.08\}$ (linear units).
+\item \textbf{Motion blur:} anti-aliased linear kernel of length $\{5,11,21,35\}$ px at 640 px width, random angle per view, applied in linear light.
+\item \textbf{Low light:} intensity scaling $s\in\{0.25,0.10,0.04,0.015\}$ followed by Poisson--Gaussian noise, $y=\mathrm{Poisson}(s\,x\,F)/F + \mathcal{N}(0,\sigma_r^2)$ with $F=1000$ e$^-$ and $\sigma_r=0.002$.
+\item \textbf{Haze:} atmospheric scattering with ground-truth depth, $I'(p) = J(p)\,t(p) + A(1-t(p))$, $t(p)=e^{-\beta d(p)}$, $\beta\in\{0.15,0.3,0.6,1.2\}\,\mathrm{m}^{-1}$, $A=0.85$; depth holes are filled with the nearest valid depth.
+\end{itemize}
+In the \emph{one-view} setting only view 2 is degraded and view 1 (the reference frame) is clean; in the
+\emph{both-views} setting both are degraded.
+
+\subsection{Frequency-domain explanation}
+For each degraded image we compute the radially averaged power spectrum $S(r)$ of the mean-removed, Hann-windowed
+grey image via the 2-D FFT (64 radial bins up to the Nyquist frequency), and the retained high-frequency energy
+\begin{equation}
+\rho = \frac{\sum_{r>r_0} S_{\mathrm{deg}}(r)}{\sum_{r>r_0} S_{\mathrm{clean}}(r)}, \qquad r_0 = 0.25\ \text{cycles/pixel},
+\end{equation}
+together with the retained local contrast (ratio of mean $7\times7$ local standard deviations) and the clipped-pixel
+fraction. Blur drives $\rho\to0$, noise drives $\rho\gg1$, haze compresses contrast, and clipping erases intensity
+range.
+
+\subsection{Classical enhancement and P-guided selection}
+Enhancement is matched to each degradation and applied before inference to both inputs (a deployed system cannot
+know which view is degraded):
+CLAHE on the $L$ channel of CIELAB (clip 2.0, $8\times8$ tiles) for exposure;
+non-local means for noise, with filter strength set to a robust noise estimate
+$\hat\sigma = \mathrm{median}(|HH|)/0.6745$ computed from the finest diagonal Haar band;
+non-local means followed by CLAHE for low light; and dark-channel-prior dehazing for haze (15 px dark channel, airlight
+from the brightest 0.1\% dark-channel pixels, $\omega=0.95$, $t_0=0.1$) with the transmission refined by a guided filter
+($r=40$, $\epsilon=10^{-3}$, grey guide), computed in linear intensity. Motion blur is left un-enhanced.
+The \emph{P-guided} rule runs inference on both the raw and the enhanced inputs and keeps the geometry with the lower
+deployable $P$, both scored on the same raw degraded images. It is compared with never enhancing, always enhancing,
+and an oracle that keeps the geometry with the lower ground-truth pose error.
+
+\section{Experimental design}
+\paragraph{Data.} TUM RGB-D at $640\times480$ with registered depth, motion-capture ground truth (interpolated to the
+RGB timestamps with linear translation and quaternion slerp) and calibrated intrinsics. Six sequences cover three
+scene types: cluttered (fr1/desk, fr1/desk2; undistorted to a pinhole camera before use), textured
+(fr3/structure\_texture\_far, fr3/nostructure\_texture\_far) and low-texture (fr3/structure\_notexture\_far,
+fr3/cabinet).
+
+\paragraph{Pairs.} Three baselines are defined by frame gap. Because the sequences move at very different speeds, the
+gap is set per sequence from its median camera speed so that small, medium and large baselines target 8, 16 and 32 cm
+of camera motion (fr1: 5/10/20 frames; fr3: 8--14/16--28/31--55 frames). A pair is admitted only if the camera moved at
+least 5 cm and at least 50\% of view-1 pixels with ground-truth depth are visible and unoccluded in view 2. 100 clean
+pairs (33/34/33 per baseline, 16--17 per sequence) are frozen in a manifest; a stratified subset of 60 pairs
+(20 per baseline, 10 per sequence) is used for the degradation and enhancement studies.
+
+\paragraph{Factors.} Model (3) $\times$ degradation (5) $\times$ severity (clean + 4) $\times$ symmetry (one/both views)
+$\times$ seed (3), and enhancement (none, matched, P-guided) for exposure, low light, noise and haze.
+
+\paragraph{Metrics.} Relative rotation and translation-direction errors in degrees; pose AUC at 5/10/20$^\circ$ of
+$\max(e_R, e_t)$ (area under the recall curve, normalised) and rotation-only AUC; view-1 depth AbsRel and
+$\delta<1.25$ after median scaling; oracle and deployable $P$, coverage and mean confidence. Failure detection uses
+Spearman correlation with the true error and AUROC for flagging failures; the primary failure is rotation error
+$>10^\circ$ (proposal), and because such failures proved rare a secondary definition $\max(e_R,e_t)>20^\circ$, fixed
+before the full results, is also reported. Aggregate numbers carry 95\% percentile bootstrap intervals that resample pairs (with all their seeds and
+conditions): 1000 resamples for the headline comparisons and the advance predictions, 300 for the per-condition
+tables. Runs are paired: every model sees exactly the same degraded images.

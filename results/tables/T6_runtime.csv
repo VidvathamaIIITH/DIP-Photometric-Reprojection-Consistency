@@ -1,0 +1,4 @@
+model,n,t_infer_ms,t_pnp_ms,t_P_ms,t_prep_degrade_ms,t_prep_enhance_ms
+dust3r,13060,306.0,14.4,53.2,126.7,408.9
+mast3r,13060,338.6,14.6,54.9,126.7,408.9
+vggt,13060,528.4,18.4,54.3,276.7,513.9

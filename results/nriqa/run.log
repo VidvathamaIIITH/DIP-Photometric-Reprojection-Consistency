@@ -1,0 +1,26 @@
+features for 7320 images in 143s
+   level    n  true_len  angle_err_med  angle_err_p90  len_err_med  len_abs_err_med  len_abs_err_p90  frac_angle_within_5  frac_len_within_2
+0      1  120       5.0          1.618          4.529        0.443            0.443            0.808                0.925                1.0
+1      2  120      11.0          0.479          1.235        0.485            0.485            0.787                1.000                1.0
+2      3  120      21.0          0.234          0.561        0.545            0.545            0.840                1.000                1.0
+3      4  120      35.0          0.155          0.336        0.505            0.505            0.810                1.000                1.0
+{
+ "two_fold_per_fold": [
+  {
+   "test_fold": 0,
+   "type_acc": 0.9989071038251366,
+   "level_acc": 0.9722222222222222,
+   "level_within1": 0.9991666666666666
+  },
+  {
+   "test_fold": 1,
+   "type_acc": 0.9994535519125683,
+   "level_acc": 0.9702777777777778,
+   "level_within1": 0.9986111111111111
+  }
+ ]
+}
+2-fold type acc 0.9991803278688525 level acc 0.97125 within1 0.9988888888888889 | LOSO type acc 0.9655737704918033 within1 0.9822222222222222
+subset rows 1320
+figure F12_nriqa_assessment
+figure F13_psf_estimation

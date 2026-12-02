@@ -1,0 +1,18 @@
+__pycache__/
+*.pyc
+.mpl/
+.venv/
+env.local.sh
+third_party/
+data/
+logs/
+# compiled documents are submitted separately; sources and generated tables are tracked
+report/*.pdf
+report/*.aux
+report/*.log
+report/*.out
+report/*.nav
+report/*.snm
+report/*.toc
+figures/*.pdf
+report/lecture_map.md

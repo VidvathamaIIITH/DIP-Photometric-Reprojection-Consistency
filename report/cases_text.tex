@@ -1,0 +1,35 @@
+% Failure cases (selected by fixed rules in prc/visuals.py; details in results/visual_cases.json).
+\paragraph{V1: where reconstruction breaks first (Fig.~\ref{fig:V1_breaks_first}).} MASt3R on a textureless wall
+(\texttt{fr3\_str\_notex\_far}), the degradation pair with its best clean pose, under increasing motion blur of both
+views. Rotation stays below $1.5^\circ$ at every level, but the translation direction drifts from $0.4^\circ$ (clean)
+to $15^\circ$ at 21\,px and $20^\circ$ at 35\,px. The oracle error map stays dark: on a white wall almost any warp
+matches, so oracle $P$ remains at about 0.03 throughout. This is the low-texture blind spot of a photometric score.
+
+\paragraph{V2: confident but wrong (Fig.~\ref{fig:V2_confident_but_wrong}).} VGGT on the planar textured floor with
+blur level 3 on both views: the failed run with the highest confidence relative to its clean run. VGGT's confidence
+\emph{rises} from its floor value to about four times its clean mean, while the PnP rotation error is $35^\circ$.
+Deployable $P$ even \emph{falls}, because the two blurred images agree with each other everywhere, and oracle $P$
+stays at its clean level, because the wrong pose still warps the floor plane consistently (Sec.~\ref{sec:detect}).
+No signal in this study flags this case. It is the failure mode a robot most needs to guard against. VGGT's own
+camera head avoids it on this run, with a rotation error of $1.4^\circ$.
+
+\paragraph{V3: an enhancement artefact (Fig.~\ref{fig:V3_enhancement_artefacts}).} DUSt3R on the cabinet scene with
+level-3 low light on view 2. The raw degraded pair gives a $1^\circ$ pose. After non-local means and CLAHE, the
+amplified, smoothed noise erases the floor texture, confidence collapses to its floor, and the pose error becomes
+$177^\circ$. Here both confidence and oracle $P$ (0.53 against 0.04) flag the failure. The P-guided rule rescues this run:
+scored on the raw images, the enhanced geometry has deployable $P=0.67$ against 0.37 for the raw geometry, so the raw
+geometry is kept.
+
+\paragraph{V4: point maps (Fig.~\ref{fig:V4_point_clouds}).} The V1 pair seen from above. Under blur the two walls
+and the corner keep their shape, but the reconstruction becomes narrower and its depth layout relative to camera 1
+shifts. Rotation is almost unchanged, while the translation direction is $20^\circ$ off.
+
+\fig[0.82\linewidth]{V1_breaks_first}{V1. MASt3R on a textureless wall under motion blur of both views (rows: clean,
+levels 1--4). Columns: input view 1, log confidence, view 2 warped into view 1 using the predicted geometry and the
+clean images, and the per-pixel oracle error (white: outside the valid set).}
+\fig{V2_confident_but_wrong}{V2. VGGT on the planar floor, clean (top) and with blur level 3 on both views (bottom):
+confidence rises, deployable $P$ falls and oracle $P$ is unchanged, while rotation error is $35^\circ$.}
+\fig[0.9\linewidth]{V3_enhancement_artefacts}{V3. DUSt3R, low light level 3 on view 2: raw input (top) and after
+NLM+CLAHE (bottom). The enhanced input destroys the floor texture and the pose.}
+\fig{V4_point_clouds}{V4. MASt3R point maps of both views of the V1 pair seen from above (x--z plane of camera 1),
+clean and with blur level 4.}

@@ -1,0 +1,9 @@
+\begin{tabular}{@{}lr@{}}\toprule
+Stage & ms \\ \midrule
+Assess (features + forest) & 45 \\
+Restore (per view) & 1--141 \\
+Reconstruct: \D & 306 \\
+Reconstruct: \M & 339 \\
+Reconstruct: \V & 528 \\
+PnP & 16 \\
+Verify ($P$, both directions) & 54 \\ \bottomrule\end{tabular}\\[4pt]\scriptsize Restore examples: auto gamma 2\,ms, homomorphic 19\,ms, Wiener 87\,ms, Part-I matched 104\,ms. RTX A4000 shared by two processes; CPU stages on one $640\times480$ image.

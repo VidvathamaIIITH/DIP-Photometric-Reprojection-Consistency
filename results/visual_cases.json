@@ -1,0 +1,23 @@
+{
+ "v1_pair": "fr3_str_notex_far_medium_00456",
+ "v2": {
+  "model": "vggt",
+  "pair_id": "fr3_nostr_tex_far_medium_00382",
+  "deg": "motion_blur",
+  "level": 3,
+  "sym": "both",
+  "seed": 0,
+  "conf_rel": 4.247618025175126,
+  "rot_err": 34.8575
+ },
+ "v3": {
+  "model": "dust3r",
+  "pair_id": "fr3_cabinet_large_00937",
+  "deg": "low_light",
+  "level": 3,
+  "sym": "one",
+  "seed": 2,
+  "err_raw": 1.03826,
+  "err_enh": 177.006
+ }
+}

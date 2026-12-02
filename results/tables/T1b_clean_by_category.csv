@@ -1,0 +1,10 @@
+model,category,n_pairs,AUC10,rotAUC10,absrel,P
+dust3r,cluttered,34,0.3846,0.8367,0.0584,0.1580
+dust3r,low-texture,32,0.5068,0.9137,0.0427,0.0439
+dust3r,textured,34,0.4410,0.9109,0.0333,0.1329
+mast3r,cluttered,34,0.4565,0.8533,0.0633,0.1679
+mast3r,low-texture,32,0.6455,0.9217,0.0510,0.0463
+mast3r,textured,34,0.3572,0.8906,0.0388,0.2018
+vggt,cluttered,34,0.4383,0.8675,0.0614,0.1619
+vggt,low-texture,32,0.3339,0.9320,0.0491,0.0462
+vggt,textured,34,0.4108,0.9276,0.0336,0.1257

@@ -1,0 +1,4 @@
+Matched enhancement restores accuracy under haze (dehazing) and slightly under exposure (CLAHE). Its artefacts hurt
+the DUSt3R family under noise and low light, where non-local means removes texture. P-guided selection avoids most of
+that damage and beats always-enhancing, but it does not beat the better fixed policy, and an oracle shows that a
+better selector could gain about 0.05 AUC@10.

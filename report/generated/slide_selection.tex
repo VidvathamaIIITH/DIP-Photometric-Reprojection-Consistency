@@ -1,0 +1,8 @@
+\begin{tabular}{@{}l cccc ccc@{}}\toprule
+& \multicolumn{4}{c}{pose AUC@10 (mean over 5 degradations $\times$ 2 severities)} & \multicolumn{3}{c}{unsafe scan columns}\\\cmidrule(lr){2-5}\cmidrule(l){6-8}
+Model & raw & fixed per degr. & P-guided & GT oracle & raw & fixed & P-guided \\ \midrule
+\textcolor{dcol}{\textbf{DUSt3R}} & 0.375 & 0.384 & 0.366 & 0.509 & 5.2\% & 4.7\% & 5.1\% \\
+\textcolor{mcol}{\textbf{MASt3R}} & 0.369 & 0.412 & 0.403 & 0.527 & 6.6\% & 6.0\% & 6.1\% \\
+\textcolor{vcol}{\textbf{VGGT}} & 0.359 & 0.372 & 0.397 & 0.502 & 4.0\% & 4.2\% & 4.0\% \\
+\bottomrule\end{tabular}\\[6pt]
+\textbf{Fixed}: best method per degradation and severity, chosen on the other half of the pairs. \textbf{P-guided}: among raw and all restorations, keep the geometry with the lowest $P$ on the raw images. \textbf{Oracle}: lowest true pose error.\\[6pt]\textbf{Assess-routed} (detector type $\to$ that type's fold-best method): detector type correct for 100.0\% of the evaluated frames, so routing reproduces the fixed per-degradation choice (AUC@10 0.384/0.412/0.372).

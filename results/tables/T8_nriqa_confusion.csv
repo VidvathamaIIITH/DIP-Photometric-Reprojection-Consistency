@@ -1,0 +1,7 @@
+,clean,exposure,noise,motion_blur,low_light,haze
+clean,116,1,0,3,0,0
+exposure,1,1438,0,1,0,0
+noise,0,0,1440,0,0,0
+motion_blur,0,0,0,1440,0,0
+low_light,0,0,0,0,1440,0
+haze,0,0,0,0,0,1440

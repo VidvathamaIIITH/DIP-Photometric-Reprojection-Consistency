@@ -1,0 +1,169 @@
+% Part II of the report: the DIP perception front-end for navigation. Numbers come from generated/macros2.tex and the
+% generated/slide_*.tex snippets written by prc/frontend_numbers.py (shared with the slides).
+\section{Part II: a DIP perception front-end for robot navigation}\label{sec:part2}
+Part I measured how the three models fail and whether a photometric check can detect it. Part II turns those findings
+into a deployable image-processing layer with six stages: \emph{Sense} (the physical degradation models of Part I),
+\emph{Assess} (a no-reference detector of degradation type and severity, and a blind motion-PSF estimate),
+\emph{Restore} (a bank of classical restorations from the course), \emph{Reconstruct} (the three models),
+\emph{Verify} (confidence, coverage and $P$), and \emph{Act} (a virtual laser scan and a gate deciding whether the
+robot may use a frame). Every Part II analysis was designed after Part I was complete and is exploratory.
+Table~\ref{tab:lectures} maps each lecture of the course to the stage that uses it.
+
+\paragraph{Protocol.} The evaluation subset is the 60 degradation pairs, both views degraded, severities 2 (moderate)
+and 4 (severe), seed 0, with exactly the degraded images of Part I. For each degradation the raw input, the Part-I
+matched enhancement and every new restoration are passed to all three models, \fbNrows\ runs in total. Besides pose
+and depth, every run records navigation metrics and the photometric score of its geometry on the \emph{raw} degraded
+images, so that any two restorations can be compared by $P$ on the same images.
+
+\subsection{Assess: no-reference degradation detection and blind PSF estimation}
+A random forest on hand-crafted, no-reference image statistics (\texttt{prc/nriqa.py}, Fig.~\ref{fig:F12_nriqa_assessment}) classifies the degradation type and severity of a single frame. The statistics are:
+\begin{itemize}
+\item robust noise $\hat\sigma$ (L17);
+\item variance of the Laplacian (Lec 04);
+\item clipped fractions and percentiles (Lec 03);
+\item dark channel and saturation (L15, L17);
+\item spectral slope;
+\item the cepstral blur length (Lec 09--11).
+\end{itemize}
+With pair-disjoint two-fold cross-validation the type is correct for \nrAcc\ of frames, and \nrLoso\ when whole
+sequences are held out. The second figure is the honest one: pairs from the same sequence share a scene. Severity is exact for \nrSevExact\ and within one level for \nrSevWithin. On unseen scenes the main confusions
+are clean frames read as mild exposure and 5\,px blur read as light haze, so a deployed router should treat
+level-1 detections as `no action'. The forest has 80 trees and is written in NumPy; features and PSF take a few
+tens of milliseconds per frame on the CPU. The motion PSF is
+estimated blindly from the 2-D spectrum and cepstrum of the frame (\texttt{prc/psf\_estimate.py},
+Fig.~\ref{fig:F13_psf_estimation}): \input{generated/slide_psf.tex} On a robot the PSF also follows from the IMU and
+the exposure time (semi-blind restoration, L18); the blind estimate is the fallback.
+
+\fig{F12_nriqa_assessment}{No-reference assessment. Left: confusion matrix of the degradation type (pair-disjoint
+cross-validation, row-normalised \%). Right: feature importance.}
+\fig{F13_psf_estimation}{Blind motion-PSF estimation: cepstral length against the true length, and the distribution of
+the direction error per severity.}
+
+\subsection{Restore: a classical restoration bank}
+For each degradation the bank contains the methods the course prescribes (\texttt{prc/restore.py},
+Fig.~\ref{fig:F18_restoration_examples}).
+\begin{itemize}
+\item \textbf{Motion blur:} Wiener deconvolution $\hat F = H^*G/(|H|^2+K)$ in linear intensity with the known PSF
+(IMU-aided) or the blind estimate. $K=0.01$ was chosen on one pair by a sweep, because smaller $K$ amplifies noise at the
+sinc zeros, the inverse-filter failure of L18. The bank also has unsharp masking.
+\item \textbf{Noise:} a Gaussian low-pass in the frequency domain ($D_0=0.15$ cycles/px), an adaptive median, the
+bilateral filter, and the Part-I non-local means.
+\item \textbf{Low light:} automatic gamma (median luminance to 0.45), bilateral filter followed by gamma, a homomorphic
+high-emphasis filter on $\ln f$, and the Part-I NLM+CLAHE.
+\item \textbf{Exposure:} automatic gamma, histogram equalisation of Lab $L$, and the Part-I CLAHE.
+\item \textbf{Haze:} percentile contrast stretch, histogram equalisation, and the Part-I dark-channel prior.
+\end{itemize}
+No parameter was tuned on the test pairs.
+
+\fig{F18_restoration_examples}{The restoration bank on one frame at severity 4 (view 1).}
+\fig{F14_restoration_bank}{Change in pose AUC@10 relative to the raw degraded input for every restoration, model and
+severity (60 pairs; blue: the restoration helps).}
+
+Fig.~\ref{fig:F14_restoration_bank} and Table~\ref{tab:bestrestore} show which filter helps which model.
+\input{generated/slide_bank.tex} Overall, \input{generated/slide_takeaway_restore.tex}
+
+\begin{table}[h]
+\centering\small
+\caption{Best restoration at severity 4 per degradation and model, with its AUC@10 gain over the raw input
+($^*$: paired 95\% CI excludes zero).}\label{tab:bestrestore}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Degradation & DUSt3R & MASt3R & VGGT \\
+\midrule
+\tabin{generated/tab_best_restore.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Image quality is not geometric utility.} Fig.~\ref{fig:F15_quality_vs_utility} relates the PSNR and SSIM
+gain of each restoration to its pose gain. \input{generated/slide_quality.tex} A restoration for a robot has to be
+judged by the geometry it produces. L17's distinction between subjective enhancement and objective restoration
+applies, with the objective being the task rather than the pixels.
+
+\fig{F15_quality_vs_utility}{Image-quality gain against pose gain for every restoration, degradation, severity and
+model.}
+
+\subsection{Act: navigation safety from a virtual laser scan}
+A ground robot plans on a 2-D scan, not on a pose AUC. We convert the view-1 depth map into a virtual laser scan, as
+ROS's \texttt{depthimage\_to\_laserscan} does. Per image column of the band between 40\% and 60\% of the image height,
+the 10th-percentile depth (the nearest obstacle, robust to outliers) after median scaling is compared with the same
+statistic of the ground-truth depth. A column is \emph{unsafe} if the predicted range exceeds the true range by more
+than 10\%: the robot would believe it has more free space than it does (Fig.~\ref{fig:F19_virtual_scan}).
+
+\fig{F19_virtual_scan}{Virtual laser scan from MASt3R depth on one pair: ground truth, clean input, motion blur level 4
+and Wiener deconvolution with the known PSF.}
+
+\begin{table}[h]
+\centering
+\caption{Unsafe scan columns (obstacle predicted more than 10\% too far), raw degraded input against the restoration
+with the fewest unsafe columns, severity 4.}\label{tab:scan}
+\input{generated/slide_scan.tex}
+\end{table}
+
+\subsection{Choosing the restoration}
+Table~\ref{tab:fesel} compares four policies over all 10 degradation--severity cells:
+\begin{itemize}
+\item raw input;
+\item a fixed method per degradation and severity, chosen on the other half of the pairs;
+\item P-guided selection among all candidates, keeping the geometry with the lowest $P$ on the raw images;
+\item a ground-truth oracle.
+\end{itemize}
+\begin{table}[h]
+\centering\small
+\caption{Policy comparison (Part II subset).}\label{tab:fesel}
+\resizebox{\linewidth}{!}{\parbox{1.25\linewidth}{\input{generated/slide_selection.tex}}}
+\end{table}
+
+\subsection{Verify $\to$ Act: a risk--coverage gate}
+A deployed robot does not need a perfect detector. It needs to decide which frames to accept into its map. We
+evaluate this as selective prediction on the 7200 Part-I runs per model. Frames are accepted from least to most
+suspicious, and the \emph{risk} is the fraction of accepted frames whose pose error exceeds $20^\circ$
+(Fig.~\ref{fig:F16_gate_risk_coverage}). We compare confidence, coverage, deployable $P$ and a logistic combination of
+the three, cross-validated over pair-disjoint folds. The area under the risk--coverage curve (AURC) summarises each
+gate. \input{generated/slide_gate.tex}
+Among the 5\% of frames that deployable $P$ trusts most, \gateDPfiveRisk, \gateMPfiveRisk\ and \gateVPfiveRisk\ are
+failures (base rates \gateDBase, \gateMBase, \gateVBase): the lowest photometric error belongs to textureless walls,
+where any warp matches and pose is least constrained (Sec.~\ref{sec:detect}). The effect is strong for DUSt3R and VGGT;
+for MASt3R these frames fail at the base rate. Confidence is the best single gate.
+
+\fig{F16_gate_risk_coverage}{Risk--coverage curves of four gates (Part I runs; failure = pose error $>20^\circ$).
+Lower is better; dotted: base failure rate.}
+
+\subsection{A deployment recipe and its cost}
+Table~\ref{tab:fruntime} gives the per-frame cost of each stage.
+\begin{table}[h]
+\centering\small\caption{Per-frame cost of the front-end stages.}\label{tab:fruntime}
+\parbox{0.62\linewidth}{\centering\input{generated/slide_runtime.tex}}
+\end{table}
+The recipe that follows from the results has
+five steps:
+\begin{enumerate}
+\item Assess every frame.
+\item Restore with the method that the assessment and the model call for. Deconvolve blur with the IMU PSF only when
+the deconvolution helps that model.
+\item Reconstruct. Prefer VGGT's camera head over PnP on planar scenes.
+\item Gate on confidence.
+\item Treat $P$ relative to its own recent history in the same scene.
+\end{enumerate}
+When a frame is rejected, the robot slows down and re-acquires instead of updating its costmap.
+
+\begin{table}[h]
+\centering\scriptsize\setlength{\tabcolsep}{3.5pt}
+\caption{Course lectures and where they are used (details in the lecture map submitted with this report).}\label{tab:lectures}
+\begin{tabular}{@{}p{0.2\linewidth}p{0.44\linewidth}p{0.3\linewidth}@{}}
+\toprule
+Lecture & Concept used & Stage / module \\
+\midrule
+L02 Imaging & sensor as photon counter, finite dynamic range & Sense: linear-light degradations \\
+Lec03 Pixel processing & sRGB power law, quantisation, gamma, histograms, HE & Sense, Assess (clipping), Restore \\
+Lec04 Neighbourhood & local histogram (CLAHE), Gaussian smoothing, Laplacian & Restore, Assess, $P$ (box SSIM) \\
+Lec05--06 Edges, LSI & PSF/convolution, unsharp/high-boost, median, bilateral & Sense (blur), Restore \\
+Lec07--11 Fourier, DFT/FFT & sinc of a line PSF, convolution theorem, 2-D spectrum & spectral analysis $\rho$, blind PSF \\
+Lec12 FD filtering & Gaussian LPF, high-emphasis, homomorphic filter & Restore \\
+L13--14 Morphology & erosion as a min filter & Verify: valid-set erosion in $P$ \\
+L15--16 Colour & CIE Lab, luminance-only enhancement, HE on intensity & Restore (CLAHE/HE on $L$) \\
+L17 Restoration 1 & $g=h\star f+\eta$, noise models, noise estimation, haze & Sense, Assess ($\hat\sigma$), dehazing \\
+L18 Restoration 2 & inverse vs.\ Wiener filter, known/blind PSF, lens distortion & Restore (Wiener), Reconstruct \\
+\bottomrule
+\end{tabular}
+\end{table}

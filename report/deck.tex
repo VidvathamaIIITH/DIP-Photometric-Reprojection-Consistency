@@ -1,0 +1,535 @@
+% Final presentation: a DIP perception front-end for deploying feed-forward 3D models in robot navigation.
+% Numbers: generated/macros.tex (Part I, prc/report_numbers.py) and generated/macros2.tex (Part II, prc/frontend_numbers.py).
+% deck_notes.tex inputs this file with speaker notes. Build: report/build.sh
+\documentclass[aspectratio=169,10pt]{beamer}
+\usepackage{fontspec}
+\setsansfont{Noto Sans}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{amsmath}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+\input{generated/macros.tex}
+\input{generated/macros2.tex}
+\ifdefined\shownotes \setbeameroption{show notes} \setbeamertemplate{note page}[plain] \setbeamerfont{note page}{size=\large} \fi
+\definecolor{ink}{HTML}{121820}
+\definecolor{muted}{HTML}{56606D}
+\definecolor{accent}{HTML}{0D7A5A}
+\definecolor{soft}{HTML}{D9F0E7}
+\definecolor{warm}{HTML}{FBEADF}
+\definecolor{good}{HTML}{0D7A5A}
+\definecolor{bad}{HTML}{B4321E}
+\definecolor{dcol}{HTML}{EB6834}
+\definecolor{mcol}{HTML}{1BAF7A}
+\definecolor{vcol}{HTML}{2A78D6}
+\setbeamercolor{normal text}{fg=ink,bg=white}
+\setbeamercolor{frametitle}{fg=ink,bg=white}
+\setbeamercolor{title}{fg=ink}
+\setbeamercolor{structure}{fg=accent}
+\setbeamercolor{itemize item}{fg=accent}
+\setbeamercolor{block title}{fg=white,bg=accent}
+\setbeamercolor{block body}{bg=soft}
+\setbeamerfont{frametitle}{size=\Large,series=\bfseries}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{itemize items}[circle]
+\setbeamertemplate{frametitle}{\vskip6pt\insertframetitle\par\vskip-2pt{\color{accent}\rule{2.2cm}{1.6pt}}\vskip2pt}
+\setbeamertemplate{footline}{{\color{muted}\scriptsize\hspace{10pt}\insertsectionhead}\hfill{\color{muted}\scriptsize DIP front-end for robot navigation \quad \insertframenumber/\inserttotalframenumber}\hspace{10pt}\vskip6pt}
+\graphicspath{{../figures/}}
+\makeatletter\newcommand{\tabin}[1]{\@@input #1 }\makeatother
+\newcommand{\D}{\textcolor{dcol}{\textbf{DUSt3R}}}
+\newcommand{\M}{\textcolor{mcol}{\textbf{MASt3R}}}
+\newcommand{\V}{\textcolor{vcol}{\textbf{VGGT}}}
+\newcommand{\take}[1]{\begin{block}{}\small #1\end{block}}
+\newcommand{\img}[2][\linewidth]{\IfFileExists{../figures/#2.pdf}{\includegraphics[width=#1]{#2.pdf}}{\fbox{missing \detokenize{#2}}}}
+\newcommand{\lec}[1]{{\color{muted}\scriptsize[#1]}}
+\tikzset{stage/.style={draw=accent,fill=soft,rounded corners=3pt,minimum width=1.95cm,minimum height=0.95cm,align=center,font=\footnotesize\bfseries},
+         arr/.style={-{Stealth[length=2.2mm]},thick,draw=accent}}
+
+\title{\textbf{From Pixels to Safe Paths}}
+\subtitle{A digital-image-processing front-end for deploying feed-forward 3D models (DUSt3R, MASt3R, VGGT) in robot navigation}
+\author{Vidvathama R \quad 2024122002}
+\date{CS7.404 Digital Image Processing \quad IIIT Hyderabad \quad December 2026}
+
+\begin{document}
+
+% =====================================================================================================================
+\section{Problem}
+\begin{frame}[plain]
+\vfill
+{\color{accent}\small Sense $\cdot$ Assess $\cdot$ Restore $\cdot$ Reconstruct $\cdot$ Verify $\cdot$ Act}\par\vskip6pt
+{\usebeamerfont{title}\usebeamercolor[fg]{title}\huge\inserttitle\par}\vskip6pt
+{\large\color{muted}\insertsubtitle\par}\vskip12pt
+\insertauthor\par{\color{muted}\small\insertdate}\par\vskip10pt
+\img{F1_degradation_ladder}
+\vfill
+\note{One sentence: robots now build their 3D map with one network pass, but their cameras see glare, noise, blur,
+darkness and haze. This project builds and tests the image-processing layer that sits between the camera and the 3D
+model, and decides when the robot may trust what it sees.}
+\end{frame}
+
+\begin{frame}{The deployment problem}
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+\begin{tikzpicture}[node distance=0.45cm]
+\node[stage,fill=warm,draw=dcol] (cam) {camera\\frames};
+\node[stage,right=of cam] (m) {3D model\\(MASt3R)};
+\node[stage,right=of m] (cm) {costmap /\\laser scan};
+\node[stage,below=0.9cm of cm] (pl) {planner \&\\controller};
+\draw[arr] (cam) -- (m); \draw[arr] (m) -- (cm); \draw[arr] (cm) -- (pl);
+\node[below=0.35cm of cam,align=center,font=\scriptsize,text=bad] {glare $\cdot$ sensor noise $\cdot$ motion blur\\dusk $\cdot$ smoke / fog};
+\end{tikzpicture}\\[6pt]
+\small Feed-forward models (DUSt3R, MASt3R, VGGT) turn two images into dense 3D points and a relative pose in one pass,
+and navigation stacks build costmaps directly from them.
+\end{column}
+\begin{column}{0.42\textwidth}\small
+\textbf{What goes wrong on a robot}
+\begin{itemize}
+\item Images are degraded by the physics of the camera and the scene, not by random pixel edits.
+\item The model has no reference-free signal that its geometry is wrong.
+\item A depth map that places an obstacle too far away is a collision.
+\end{itemize}
+\take{Question: what can classical image processing do \emph{before} and \emph{after} the network to make it safe to deploy?}
+\end{column}
+\end{columns}
+\note{The costmap is only as good as the geometry, and the geometry is only as good as the pixels. Image processing is
+the layer a roboticist controls without retraining a billion-parameter model.}
+\end{frame}
+
+\begin{frame}{The answer: a six-stage DIP front-end}
+\centering
+\begin{tikzpicture}[node distance=0.32cm]
+\node[stage,fill=warm,draw=dcol] (s) {Sense};
+\node[stage,right=of s] (a) {Assess};
+\node[stage,right=of a] (r) {Restore};
+\node[stage,right=of r,fill=white] (c) {Reconstruct};
+\node[stage,right=of c] (v) {Verify};
+\node[stage,right=of v] (act) {Act};
+\foreach \x/\y in {s/a,a/r,r/c,c/v,v/act} \draw[arr] (\x) -- (\y);
+\node[below=0.15cm of s,align=center,font=\scriptsize,text width=2.1cm] {linear-light sensor model, Poisson--Gaussian noise, PSF, scattering\\\lec{L02, Lec03, L17}};
+\node[below=0.15cm of a,align=center,font=\scriptsize,text width=2.1cm] {no-reference type \& severity; blind PSF from the 2-D spectrum\\\lec{Lec03--04, 09--11}};
+\node[below=0.15cm of r,align=center,font=\scriptsize,text width=2.1cm] {Wiener, homomorphic, gamma, HE, CLAHE, LPF, median, bilateral, NLM, DCP\\\lec{Lec03--06, 12, L15--18}};
+\node[below=0.15cm of c,align=center,font=\scriptsize,text width=2.1cm] {DUSt3R / MASt3R / VGGT pointmaps, PnP, pinhole model\\\lec{L18}};
+\node[below=0.15cm of v,align=center,font=\scriptsize,text width=2.1cm] {photometric reprojection $P$: warp, SSIM, morphological masks\\\lec{Lec04, L13}};
+\node[below=0.15cm of act,align=center,font=\scriptsize,text width=2.1cm] {virtual laser scan, unsafe-range rate, risk--coverage gate};
+\end{tikzpicture}\\[16pt]
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}\small
+\textbf{Part I} (proposal): Sense, Reconstruct, Verify. A controlled stress test of three models and of $P$ as a
+failure detector, with four advance predictions. \Dn\ runs.
+\end{column}
+\begin{column}{0.48\textwidth}\small
+\textbf{Part II} (extension): Assess, Restore, Act. Which classical restoration helps which model, measured in
+navigation terms; detection, routing and a gate. \fbNrows\ more runs.
+\end{column}
+\end{columns}
+\note{Every stage is a lecture topic. Part I measures; Part II engineers. Total: about \Dn\ plus \fbNrows\ model runs on
+one GPU.}
+\end{frame}
+
+\begin{frame}{Where each lecture is used}
+\scriptsize\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}p{0.2\linewidth}p{0.44\linewidth}p{0.3\linewidth}@{}}
+\toprule
+Lecture & Concept used & Stage / module \\
+\midrule
+L02 Imaging & sensor as photon counter, finite dynamic range & Sense: linear-light degradations \\
+Lec03 Pixel processing & sRGB power law, quantisation, gamma, histograms, HE & Sense, Assess (clipping), Restore \\
+Lec04 Neighbourhood & local histogram (CLAHE), Gaussian smoothing, Laplacian & Restore, Assess (sharpness), $P$ (box SSIM) \\
+Lec05--06 Edges, LSI & PSF/convolution, unsharp/high-boost, median, bilateral & Sense (blur), Restore \\
+Lec07--11 Fourier, DFT/FFT & sinc of a line PSF, convolution theorem, 2-D spectrum & Spectral analysis $\rho$, blind PSF \\
+Lec12 FD filtering & Gaussian LPF, high-emphasis, homomorphic filter & Restore \\
+L13--14 Morphology & erosion as a min filter & Verify: valid-set erosion in $P$ \\
+L15--16 Colour & CIE Lab, luminance-only enhancement, HE on intensity & Restore (CLAHE/HE on $L$) \\
+L17 Restoration 1 & $g=h\star f+\eta$, noise models, noise estimation, haze & Sense, Assess ($\hat\sigma$), DCP dehazing \\
+L18 Restoration 2 & inverse vs.\ Wiener filter, known/blind PSF, lens distortion & Restore (Wiener), Reconstruct (undistortion) \\
+\bottomrule
+\end{tabular}
+\note{The full map with slide references is submitted with the report. Unused topics are listed on the future-work slide.}
+\end{frame}
+
+% =====================================================================================================================
+\section{Part I: measure and verify}
+\begin{frame}{Sense: degradations follow the imaging physics}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}\small
+All applied in \textbf{linear intensity} (inverse sRGB), then re-encoded and quantised to 8 bits \lec{Lec03}:
+\begin{itemize}
+\item Exposure: $x\,2^{\pm EV}$, clipped \lec{L02}
+\item Noise: $x+\mathcal N(0,\sigma^2)$
+\item Motion blur: $h\star x$, anti-aliased line PSF \lec{Lec05--06}
+\item Low light: $\mathrm{Poisson}(s\,x\,F)/F+\mathcal N(0,\sigma_r^2)$
+\item Haze: $J\,t+A(1-t)$, $t=e^{-\beta d}$ with true depth \lec{L17}
+\end{itemize}
+4 severities each; one or both views; 3 seeds.
+\end{column}
+\begin{column}{0.48\textwidth}
+\img{F8_radial_spectra}\\[2pt]
+\small Radial power spectra \lec{Lec11}: blur removes high frequencies, noise adds a white floor, haze scales
+everything down.
+\end{column}
+\end{columns}
+\note{Physical models make the stress test transferable: a robot's camera really is a photon counter with a lens PSF
+and finite well capacity.}
+\end{frame}
+
+\begin{frame}{Reconstruct and Verify}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}\small
+\textbf{Reconstruct}: pointmaps $X^{1,1},X^{2,1}$ in camera 1, confidence; pose by PnP-RANSAC with a focal length
+fitted to the pointmap (the model's own intrinsics, no GT).\\[4pt]
+\textbf{Verify}: warp view 2 into view 1 through the predicted geometry and compare
+\[P=\tfrac{1}{|\Omega|}\sum_{\Omega}\tfrac{\alpha}{2}(1-\mathrm{SSIM})+(1-\alpha)|I_1-\hat I_1|\]
+$\Omega$: in view, confident, not occluded, \textbf{eroded} by the SSIM window \lec{L13}. Own bilinear sampling and
+SSIM, validated: SSIM = scikit-image (\ssimMaxDiff), GT geometry minimises $P$ in \harnessGtMin\% of pairs.
+\end{column}
+\begin{column}{0.48\textwidth}
+\img{F2_harness_validation}\\
+\small $P$ rises monotonically with pose error: \harnessPZero$\to$\harnessPTen\ for $0\to10^\circ$.
+\end{column}
+\end{columns}
+\note{Oracle P warps the clean images and measures geometry only; deployable P warps what the robot actually saw.}
+\end{frame}
+
+\begin{frame}{Clean baseline: 100 TUM RGB-D pairs, 3 baselines}
+\centering\img[0.84\linewidth]{F3_clean_baseline}\raggedright\\[2pt]
+\small
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}\footnotesize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+& \D & \M & \V \\
+\midrule
+pose AUC@10 & \cleanDAUC & \cleanMAUC & \cleanVAUC \\
+depth AbsRel & \cleanDabsrel & \cleanMabsrel & \cleanVabsrel \\
+\bottomrule
+\end{tabular}\quad VGGT head: \cleanVheadAUC
+\end{column}
+\begin{column}{0.5\textwidth}\footnotesize
+Rotation is excellent everywhere; the limit is translation direction on 8\,cm baselines. Forcing the calibrated $K$
+drops AUC@10 to \cleanDkKAUC/\cleanMkKAUC/\cleanVkKAUC.
+\end{column}
+\end{columns}
+\note{MASt3R is the most accurate, which makes it the natural backbone for navigation. VGGT's own camera head beats PnP on its points.}
+\end{frame}
+
+\begin{frame}{Where geometry breaks: motion blur and haze}
+\img{F4_pose_auc_vs_severity}\\[2pt]
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{itemize}
+\item Blur 35\,px: AUC@10 \degDClean/\degMClean/\degVClean\ $\to$ \degDblurFour/\degMblurFour/\degVblurFour
+\item Dense haze: \degDhazeFour/\degMhazeFour/\degVhazeFour
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{itemize}
+\item \V\ ignores symmetric noise and low light, but one noisy view next to a clean one hurts it (\degVnoiseFourOne)
+\item Depth is more robust than pose
+\end{itemize}
+\end{column}
+\end{columns}
+\note{21,600 paired runs. Solid lines: both views degraded; dashed: only view 2. The cliff is between 21 and 35 px of blur.}
+\end{frame}
+
+\begin{frame}{Do the models know? Confidence, oracle $P$, deployable $P$}
+\begin{columns}[T]
+\begin{column}{0.62\textwidth}
+\img{F6c_confidence_vs_severity}\\
+\img{F6a_oracle_P_vs_severity}\\
+\img{F6b_deploy_P_vs_severity}
+\end{column}
+\begin{column}{0.36\textwidth}\small
+\begin{itemize}
+\item \D, \M\ lower their confidence (haze: \degDhazeConfRatio, \degMhazeConfRatio\ of clean)
+\item \V's confidence \emph{rises} under noise (\degVnoiseConfRatio$\times$)
+\item Oracle $P$ tracks geometric error
+\item Deployable $P$ tracks the \emph{image}: up with noise, down with blur
+\end{itemize}
+\end{column}
+\end{columns}
+\note{Rows: confidence, oracle P, deployable P. The deployable score is confounded by the degradation itself.}
+\end{frame}
+
+\begin{frame}{Why: each degradation removes a different image property}
+\img{F9_explanation_spearman}\\[4pt]
+\small
+\begin{itemize}
+\item Retained high-frequency energy $\rho$ (Lec 11) is only weakly related to pose error: prediction (iii) \predThree.
+\item Lost \textbf{local contrast} (7$\times$7 local std, Lec 04) explains blur and haze; \textbf{clipping} (histogram mass at
+0/255, Lec 03) explains exposure.
+\end{itemize}
+\note{There is no single lost-high-frequency mechanism. That motivates Part II: a degradation-specific restoration
+needs to know which degradation it is facing.}
+\end{frame}
+
+\begin{frame}{Failure detection, and the blind spot of a photometric check}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\img{F11_planar_failures}
+\end{column}
+\begin{column}{0.48\textwidth}\small
+\begin{itemize}
+\item Pooled AUROC ($e_R>10^\circ$): deployable $P$ \detDPd/\detMPd/\detVPd, confidence \detDConf/\detMConf/\detVConf
+\item Failures sit in \dgDnPairs/\dgMnPairs/\dgVnPairs\ of 60 pairs, mostly a textured floor within 0.8\% of a plane
+\item A wrong PnP pose still warps a plane consistently, so $P$ cannot see it; \V's camera head is not fooled
+(\dgVheadRot$^\circ$ vs.\ \dgVpnpRot$^\circ$)
+\item Within a scene, oracle $P$ separates failures (AUROC \dgDPoWithin/\dgMPoWithin/\dgVPoWithin)
+\end{itemize}
+\end{column}
+\end{columns}
+\note{Planarity is measured from GT depth; this diagnosis is post hoc and labelled so in the report.}
+\end{frame}
+
+\begin{frame}{Part I: enhancement, selection and the four predictions}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\img{F10_enhancement_selection}\\[2pt]
+\footnotesize Matched enhancement (CLAHE, NLM, NLM+CLAHE, DCP): AUC@10 never / always / P-guided / oracle\\
+\D\ \selDNever/\selDAlways/\selDP/\selDOracle\quad \M\ \selMNever/\selMAlways/\selMP/\selMOracle\quad \V\ \selVNever/\selVAlways/\selVP/\selVOracle
+\end{column}
+\begin{column}{0.48\textwidth}\footnotesize
+\begin{tabular}{@{}p{0.56\linewidth}p{0.4\linewidth}@{}}
+\toprule
+Advance prediction & Outcome \\
+\midrule
+(i) exposure clipping hurts all & \predOne \\
+(ii) confidence stays high & \predTwoConf \\
+\phantom{(ii)} oracle $P$ rises & \predTwoP \\
+\phantom{(ii)} $P$ beats confidence & \predTwoAUROC \\
+(iii) $\rho$ explains blur, noise only & \predThree \\
+(iv) P-guided beats always & \predFour \\
+\bottomrule
+\end{tabular}
+\end{column}
+\end{columns}
+\note{NLM hurts the DUSt3R family under noise and low light; P-guided selection recovers most of that loss.}
+\end{frame}
+
+% =====================================================================================================================
+\section{Part II: DIP front-end}
+\begin{frame}{Assess: what is wrong with this frame? (no reference)}
+\begin{columns}[T]
+\begin{column}{0.55\textwidth}
+\img{F12_nriqa_assessment}
+\end{column}
+\begin{column}{0.43\textwidth}\small
+Features computed from the degraded frame alone, in milliseconds:
+\begin{itemize}
+\item noise $\hat\sigma$ = MAD of the finest Haar band \lec{L17}
+\item variance of the Laplacian \lec{Lec04}
+\item clipped fractions, mean level \lec{Lec03}
+\item dark channel, saturation \lec{L15, L17}
+\item spectral slope and anisotropy \lec{Lec11}
+\end{itemize}
+\input{generated/slide_assess.tex}
+\end{column}
+\end{columns}
+\note{Pair-disjoint cross-validation: the detector never sees the test scenes. This is the robot's per-frame health
+monitor.}
+\end{frame}
+
+\begin{frame}{Assess: estimating the motion PSF from the spectrum}
+\begin{columns}[T]
+\begin{column}{0.55\textwidth}
+\img{F13_psf_estimation}
+\end{column}
+\begin{column}{0.43\textwidth}\small
+A line PSF of length $L$ has a sinc transfer function \lec{Lec09}: parallel dark stripes in $|G(u,v)|$ perpendicular
+to the motion, spaced $\propto 1/L$ \lec{Lec11}.
+\begin{itemize}
+\item direction: spectral anisotropy
+\item length: zero spacing / cepstrum
+\end{itemize}
+\input{generated/slide_psf.tex}
+\take{On a robot the IMU gives the PSF directly (semi-blind restoration, L18); the blind estimate is the fallback.}
+\end{column}
+\end{columns}
+\note{Known H, blind and semi-blind recovery are exactly the taxonomy of Lecture 18.}
+\end{frame}
+
+\begin{frame}{Restore: the classical bank}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Motion blur} \lec{L18, Lec05--06}\\
+Wiener: $\hat F=\dfrac{H^*}{|H|^2+K}\,G$, PSF known (IMU) or estimated; unsharp: $f+k(f-G_\sigma\star f)$\\[5pt]
+\textbf{Noise} \lec{Lec05--06, Lec12, L17}\\
+Gaussian LPF $H=e^{-D^2/2D_0^2}$; adaptive median; bilateral; NLM\\[5pt]
+\textbf{Low light} \lec{Lec03, Lec12}\\
+gamma $s=r^{\gamma}$ (median $\to0.45$); bilateral + gamma;\\ homomorphic $H=(\gamma_H-\gamma_L)(1-e^{-D^2/2D_0^2})+\gamma_L$ on $\ln f$
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{Exposure} \lec{Lec03--04}\\
+gamma; histogram equalisation $s=(L-1)\,\mathrm{CDF}(r)$ on Lab $L$; CLAHE\\[5pt]
+\textbf{Haze} \lec{L17, Lec03}\\
+percentile contrast stretch; HE; dark-channel prior with guided filter\\[5pt]
+All FFT filters on reflect-padded images; deconvolution in linear light, where the blur was formed.
+\take{Same 60 pairs, both views degraded, severity 2 and 4, seed 0; every model sees the same restored images.}
+\end{column}
+\end{columns}
+\note{Wiener K = 0.01 was chosen on one pair by sweeping 1e-4 to 3e-2; smaller K explodes at the sinc zeros, exactly the
+inverse-filter failure from Lecture 18.}
+\end{frame}
+
+\begin{frame}{Restore: what the network receives (severity 4)}
+\centering\includegraphics[height=0.8\textheight]{F18_restoration_examples.pdf}
+\note{Note the Wiener ringing at 35 px and that histogram equalisation of a hazy frame removes colour: PSNR does not say
+which of these a 3D network can use.}
+\end{frame}
+
+\begin{frame}{Restore: which filter helps which model}
+\centering\img[0.86\linewidth]{F14_restoration_bank}\raggedright\\
+\scriptsize\input{generated/slide_bank.tex}
+\note{Blue cells: restoration improves pose AUC@10 over the raw degraded input for that model and severity.}
+\end{frame}
+
+\begin{frame}{Image quality is not geometric utility}
+\begin{columns}[T]
+\begin{column}{0.6\textwidth}
+\img{F15_quality_vs_utility}
+\end{column}
+\begin{column}{0.38\textwidth}\small
+\input{generated/slide_quality.tex}
+\take{Restoration for a robot must be judged by the downstream geometry, not by PSNR or SSIM (L17: restoration is
+objective, but the objective is the task).}
+\end{column}
+\end{columns}
+\note{Each point is one method on one degradation, severity and model.}
+\end{frame}
+
+\begin{frame}{Act: from depth to a laser scan, and what is unsafe}
+\centering\img[0.78\linewidth]{F19_virtual_scan}\raggedright\\[2pt]
+\input{generated/slide_scan.tex}
+\note{The band of rows 40-60\% plays the role of depthimage\_to\_laserscan in ROS. An unsafe column is one where the
+obstacle is predicted more than 10\% farther than it is.}
+\end{frame}
+
+\begin{frame}{Choosing the restoration: fixed, P-guided, oracle}
+\small\input{generated/slide_selection.tex}
+\note{The fixed choice is made on the other half of the pairs (pair-disjoint), so it is an honest deployment choice.}
+\end{frame}
+
+\begin{frame}{Verify $\to$ Act: when should the robot trust a frame?}
+\centering\img[0.8\linewidth]{F16_gate_risk_coverage}\raggedright\\[2pt]
+\scriptsize\input{generated/slide_gate.tex}\\[3pt]
+\footnotesize Among the 5\% of frames that $P$ trusts most, \gateDPfiveRisk/\gateMPfiveRisk/\gateVPfiveRisk\ are failures
+(base rate \gateDBase/\gateMBase/\gateVBase): for \D\ and \V\ the lowest $P$ belongs to textureless walls, where pose fails.
+\note{Risk-coverage: the robot accepts the least suspicious fraction of frames and we measure how many accepted frames
+have a pose error above 20 degrees. Lower curves are better; AURC is the area under the curve.}
+\end{frame}
+
+\begin{frame}{A deployment recipe and its per-frame cost}
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}\small
+\begin{enumerate}
+\item \textbf{Assess} each frame: type, severity, PSF (ms on the CPU).
+\item \textbf{Restore} per degradation \emph{and} model: \M: Wiener at strong blur, bilateral+gamma in the dark, DCP in
+haze; \V: HE / stretch in haze, leave blur alone; \D: little helps, mostly keep the raw frame.
+\item \textbf{Reconstruct} with the model; prefer VGGT's camera head over PnP on planar scenes.
+\item \textbf{Verify}: gate on confidence; use $P$ relative to the scene's own recent history, not a global threshold.
+\item \textbf{Act}: if rejected, slow down and re-acquire, do not update the costmap.
+\end{enumerate}
+\end{column}
+\begin{column}{0.46\textwidth}\small
+\input{generated/slide_runtime.tex}
+\end{column}
+\end{columns}
+\note{This is the take-away for a robotics team: what to run, in which order, and what it costs.}
+\end{frame}
+
+\begin{frame}{Failure cases}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\img{V2_confident_but_wrong}\\
+\scriptsize V2: VGGT on a planar floor, blur L3: confidence rises 4$\times$, deployable $P$ falls, rotation $35^\circ$
+wrong. Nothing flags it; VGGT's head pose is fine ($1.4^\circ$).
+\end{column}
+\begin{column}{0.48\textwidth}
+\img{V3_enhancement_artefacts}\\
+\scriptsize V3: DUSt3R, low light: NLM+CLAHE erases floor texture, pose error $1^\circ\to177^\circ$. Confidence and $P$
+both flag it; P-guided selection keeps the raw geometry.
+\end{column}
+\end{columns}
+\note{Cases chosen by fixed rules, not by eye.}
+\end{frame}
+
+% =====================================================================================================================
+\section{Conclusions}
+\begin{frame}{Take-aways for robot navigation}
+\small
+\begin{enumerate}
+\item \textbf{Blur is the enemy.} Every model breaks at 35\,px; \input{generated/slide_takeaway_blur.tex} A blind
+cepstral PSF is as good as the IMU's.
+\item \textbf{Restoration is model-specific.} \input{generated/slide_takeaway_restore.tex} Deconvolution helps \M\ at 35\,px
+but hurts \V\ and hurts everyone at 11\,px.
+\item \textbf{Judge restoration by geometry, not PSNR.} \input{generated/slide_takeaway_quality.tex}
+\item \textbf{Trust is a gate, not a score.} Confidence is the best single gate; a photometric check is blind to
+planar ambiguity and textureless scenes, but tracks error within a scene.
+\item \textbf{Classical DIP is cheap enough to run every frame} and can be inserted without retraining.
+\end{enumerate}
+\note{End on the recipe: assess, restore with the right filter, reconstruct, gate, act.}
+\end{frame}
+
+\begin{frame}{Limitations and next steps}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Limitations}
+\begin{itemize}
+\item synthetic degradations on 8-bit frames; real blur is spatially varying
+\item two-view, one indoor dataset (TUM RGB-D)
+\item Part II on severities 2 and 4, one seed
+\item Wiener ringing at long PSFs; $K$ fixed
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{Next, from unused lectures}
+\begin{itemize}
+\item morphology (L14) to clean costmaps and fill depth holes
+\item notch filters (L18) for flicker banding under artificial light
+\item white balance / von Kries (L16) for illumination-robust $P$
+\item constrained least squares and adaptive Wiener (L18)
+\item multi-frame gating with $P$ normalised by its own history
+\end{itemize}
+\end{column}
+\end{columns}
+\note{Each next step is a lecture topic with a direct robot use.}
+\end{frame}
+
+\begin{frame}[plain]
+\centering\vfill
+{\Large\bfseries Thank you}\\[8pt]
+{\small\color{muted} Code: \texttt{dip/run\_all.py} regenerates every number, table, figure and these slides.\\
+Report: \texttt{report/report.pdf}}
+\vfill
+\end{frame}
+
+% =====================================================================================================================
+\appendix
+\section{Backup}
+\begin{frame}{Backup: decisions and deviations}
+\small
+\begin{enumerate}
+\item Fitted focal (known principal point) for PnP and $P$; known-$K$ results kept.
+\item Per-model confidence threshold: 20\% clean quantile (\thrD, \thrM, \thrV).
+\item Per-sequence frame gaps for comparable metric baselines (8/16/32\,cm).
+\item Secondary failure definition $\max(e_R,e_t)>20^\circ$, fixed before the full results.
+\item Planarity, within-pair and all Part II analyses were added after Part I and are labelled exploratory.
+\item Part II: Wiener $K$ chosen on one pair; restoration parameters fixed a priori, not tuned on the test pairs.
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Backup: detection table (Part I)}
+\tiny\setlength{\tabcolsep}{2.4pt}
+\begin{tabular}{@{}ll r cccc r ccc ccc@{}}
+\toprule
+& & & \multicolumn{4}{c}{AUROC, $e_R>10^\circ$} & & \multicolumn{3}{c}{AUROC, $\max>20^\circ$} & \multicolumn{3}{c}{Spearman} \\
+Model & Deg. & $n_f$ & $P_d$ & $P_o$ & conf & cov & $n_{f2}$ & $P_d$ & $P_o$ & conf & $P_d$ & $P_o$ & conf \\
+\midrule
+\tabin{generated/tab_detection.tex}
+\bottomrule
+\end{tabular}
+\end{frame}
+
+\end{document}
